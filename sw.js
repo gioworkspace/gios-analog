@@ -1,5 +1,5 @@
 // Offline support: cache every file on first visit, serve from cache afterwards.
-const CACHE = 'dv3ccd-v22';
+const CACHE = 'dv3ccd-v23';
 const FILES = ['./', 'index.html', 'app.js', 'shaders.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'fonts/orbitron-900.woff2', 'fonts/michroma.woff2', 'fonts/sharetechmono.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

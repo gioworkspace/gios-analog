@@ -54,6 +54,11 @@ function initGL() {
   srcTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, srcTex);
   texParams(); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 }
+let glLost = false;
+glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); glLost = true; });
+glCanvas.addEventListener('webglcontextrestored', () => {
+  try { tW = tH = 0; targets = []; stampCv = null; stampKey = ''; smearTex = null; initGL(); firstFrame = true; glLost = false; } catch (e) { showErr(e); }
+});
 function texParams() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -84,6 +89,7 @@ let srcMirror = false, stampDate = null, lockedPortrait = null;
 const stage = document.createElement('canvas');
 const sctx = stage.getContext('2d', { alpha: false });
 function render(video) {
+  if (glLost || gl.isContextLost()) return;
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return;
   // Frame follows how the phone is held: sideways = 4:3 landscape, upright = 3:4 portrait.
@@ -295,10 +301,23 @@ function startRecorder(onDone) {
   const r = new MediaRecorder(new MediaStream(tracks), {
     mimeType, videoBitsPerSecond: S.size === 'hd' ? 20e6 : 12e6, audioBitsPerSecond: 192000,
   });
-  const chunks = [];
-  r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  r.onstop = () => { vs.getTracks().forEach(t => t.stop()); onDone(new Blob(chunks, { type: (r.mimeType || mimeType || 'video/mp4').split(';')[0] })); };
+  const chunks = [], recId = Date.now(), type = () => (r.mimeType || mimeType || 'video/mp4').split(';')[0];
+  let n = 0;
+  r.ondataavailable = e => {
+    if (!e.data || !e.data.size) return;
+    chunks.push(e.data);
+    const part = { rec: recId, idx: n++, blob: e.data, type: type(), name: r.clipName || '' };
+    tx('readwrite', s => s.add(part), 'parts').catch(() => {});
+  };
+  r.onerror = ev => { showErr(new Error('Recording problem: ' + ((ev.error && ev.error.message) || 'unknown') + '. Saving what was recorded.')); try { r.state !== 'inactive' && r.stop(); } catch (e) {} };
+  r.onstop = () => {
+    vs.getTracks().forEach(t => t.stop());
+    onDone(new Blob(chunks, { type: type() }), recId);
+  };
+  r.recId = recId;
   r.start(1000);
+  // some browsers hold data back despite the timeslice: ask for it so the backup stays current
+  const flush = setInterval(() => { if (r.state === 'recording') { try { r.requestData(); } catch (e) {} } else clearInterval(flush); }, 2000);
   return r;
 }
 function noCamNote() {
@@ -309,12 +328,15 @@ async function toggleRec() {
   if (converting) return;
   if (!camStream) { noCamNote(); return; }
   initAudio();
-  if (rec) { rec.stop(); return; }
+  if (rec) { try { if (rec.state !== 'inactive') rec.stop(); else rec.onstop(); } catch (e) { showErr(e); } return; }
   try {
-    rec = startRecorder(async blob => {
+    const name = clipName();
+    rec = startRecorder(async (blob, recId) => {
       rec = null; clearInterval(recTimer); setRecUI(false); releaseWake();
-      await addClip(blob, clipName());
+      if (!blob.size) { await recoverParts(); showErr(new Error('That recording came out empty. Any part that was saved has been kept in Clips.')); return; }
+      if (await addClip(blob, name)) await clearParts(recId);
     });
+    rec.clipName = name;
   } catch (e) { showErr(e); return; }
   recStart = Date.now(); setRecUI(true);
   recTimer = setInterval(updCounter, 250); updCounter();
@@ -339,17 +361,43 @@ function clipName(base) {
 // ---------- clip storage (IndexedDB, so clips survive until you save them) ----------
 let dbp;
 const db = () => dbp || (dbp = new Promise((res, rej) => {
-  const r = indexedDB.open('dv3ccd', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id', autoIncrement: true });
+  const r = indexedDB.open('dv3ccd', 2);
+  r.onupgradeneeded = () => {
+    const d = r.result;
+    if (!d.objectStoreNames.contains('clips')) d.createObjectStore('clips', { keyPath: 'id', autoIncrement: true });
+    if (!d.objectStoreNames.contains('parts')) d.createObjectStore('parts', { keyPath: 'id', autoIncrement: true });
+  };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 }));
-const tx = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('clips', mode); const q = fn(t.objectStore('clips')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
-async function addClip(blob, name) {
+const tx = async (mode, fn, store = 'clips') => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction(store, mode); const q = fn(t.objectStore(store)); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+async function addClip(blob, name, quiet) {
   const ext = blob.type.includes('webm') ? 'webm' : 'mp4';
+  let ok = true;
   try { await tx('readwrite', s => s.add({ name: `${name}.${ext}`, blob, type: blob.type, created: Date.now() })); }
-  catch (e) { showErr(e); }
-  await refreshClips(); openClips();
+  catch (e) { ok = false; showErr(new Error('Could not store the clip: ' + (e && e.message || e) + '. A backup is kept and will be restored next time.')); }
+  await refreshClips(); if (!quiet) openClips();
+  return ok;
 }
+async function clearParts(recId) {
+  try { await tx('readwrite', s => { const q = s.openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return; if (recId == null || c.value.rec === recId) c.delete(); c.continue(); }; }, 'parts'); } catch (e) {}
+}
+// Rebuild any recording whose backup pieces are still stored (app crashed, reloaded or was closed mid-take).
+async function recoverParts() {
+  let parts = [];
+  try { parts = await tx('readonly', s => s.getAll(), 'parts') || []; } catch (e) { return 0; }
+  const recs = {};
+  parts.forEach(p => (recs[p.rec] = recs[p.rec] || []).push(p));
+  let n = 0;
+  for (const id of Object.keys(recs)) {
+    if (rec && rec.recId == id) continue;
+    const ps = recs[id].sort((x, y) => x.idx - y.idx);
+    const blob = new Blob(ps.map(p => p.blob), { type: ps[0].type || 'video/mp4' });
+    if (blob.size && await addClip(blob, (ps[0].name || clipName()) + '_RECOVERED', true)) { await clearParts(+id); n++; }
+    else if (!blob.size) await clearParts(+id);
+  }
+  return n;
+}
+recoverParts().then(n => { if (n) showErr(new Error(`Recovered ${n} clip${n > 1 ? 's' : ''} from an interrupted recording. See Clips.`)); });
 async function refreshClips() {
   let clips = [];
   try { clips = await tx('readonly', s => s.getAll()) || []; } catch (e) {}
@@ -517,6 +565,12 @@ function syncSettings() {
 })();
 
 $('#recbtn').onclick = toggleRec;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (rec && rec.state === 'recording') { try { rec.requestData(); rec.stop(); } catch (e) {} } return; }
+  const t = camStream && camStream.getVideoTracks()[0];
+  if (camStream && (!t || t.readyState === 'ended')) startCamera().catch(e => showErr(e));
+});
+addEventListener('pagehide', () => { if (rec && rec.state === 'recording') { try { rec.requestData(); } catch (e) {} } });
 $('#lens').onclick = async () => {
   if (rec || converting) return;
   if (!camStream) { noCamNote(); return; }
