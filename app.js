@@ -172,6 +172,7 @@ function render(video) {
   if (S.stamp) drawStamp(stampDate || new Date());
 }
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+document.fonts && document.fonts.load('16px "GL2 OSD"').then(() => { stampKey = ''; });
 function drawStamp(d) {
   const W = out.width, H = out.height;
   const key = `${W}x${H} ${d.getFullYear()} ${d.getMonth()} ${d.getDate()} ${d.getHours()}:${d.getMinutes()}:${d.getSeconds()}`;
@@ -194,17 +195,17 @@ function drawStamp(d) {
   gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
 }
 function paintStamp(octx, d, W, H) {
-  const fs = Math.round(H * 0.052);
+  const fs = Math.round(H * 0.044);
   let h = d.getHours(); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12;
   const p2 = n => String(n).padStart(2, '0');
   const l1 = `${ap} ${h}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
   const l2 = `${MON[d.getMonth()]}. ${String(d.getDate()).padStart(2, ' ')} ${d.getFullYear()}`;
-  octx.font = `400 ${fs}px "Y2K Mono", monospace`;
+  octx.font = `400 ${fs}px "GL2 OSD", monospace`;
   octx.textAlign = 'right'; octx.textBaseline = 'alphabetic';
   const x = W - W * 0.07, y2 = H - H * 0.08, y1 = y2 - fs * 1.25;
   for (const [t, y] of [[l1, y1], [l2, y2]]) {
-    octx.fillStyle = 'rgba(0,0,0,.75)'; octx.fillText(t, x + fs * 0.07, y + fs * 0.07);
-    octx.fillStyle = '#f2f2f2'; octx.fillText(t, x, y);
+    octx.lineJoin = 'round'; octx.lineWidth = Math.max(2, fs * 0.14); octx.strokeStyle = '#000'; octx.strokeText(t, x, y);
+    octx.fillStyle = '#f4f4f4'; octx.fillText(t, x, y);
   }
 }
 
@@ -518,7 +519,8 @@ addEventListener('resize', fitVF);
 function updOSD() {
   $('#osd-mode').textContent = S.mode === '60i' ? '60i' : '30P FRAME';
   $('#osd-gain').textContent = `${S.gain ? '+' : ''}${S.gain}dB`;
-  $('#osd-wb').textContent = { auto: 'AWB', daylight: '☀', indoor: '💡' }[S.wb];
+  $('#osd-wb').textContent = { auto: 'AWB', daylight: 'DAY', indoor: 'IND' }[S.wb];
+  document.body.classList.toggle('stamp', !!+S.stamp);
   $('#osd-aspect').textContent = S.aspect === '16:9' ? '16:9' : '';
   $('#osd-zoom').textContent = zoom > 1.01 ? `D.ZOOM ${zoom.toFixed(1)}×` : '';
 }

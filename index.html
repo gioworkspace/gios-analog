@@ -12,21 +12,19 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=2">
 <title>Gio’s Analog</title>
 <style>
-  @font-face { font-family: "Y2K Display"; src: url(fonts/orbitron-900.woff2) format("woff2"); font-weight: 900; font-display: block; }
-  @font-face { font-family: "Y2K Wide"; src: url(fonts/michroma.woff2) format("woff2"); font-display: block; }
-  @font-face { font-family: "Y2K Mono"; src: url(fonts/sharetechmono.woff2) format("woff2"); font-display: block; }
+  @font-face { font-family: "GL2 OSD"; src: url(fonts/dotgothic16.woff2) format("woff2"); font-display: block; }
   :root { --osd: #f4f4f4; --accent: #e0322b; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   button, input { font-family: inherit; }
   html, body { margin: 0; height: 100%; background: #000; color: #eee; overflow: hidden;
-    font-family: "Y2K Wide", sans-serif; overscroll-behavior: none;
+    font-family: "GL2 OSD", monospace; overscroll-behavior: none;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
   #app { position: fixed; inset: 0; display: flex; flex-direction: column;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   #vfwrap { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
   #vf { position: relative; background: #050505; touch-action: none; }
   #vfcanvas { width: 100%; height: 100%; display: block; }
-  .osd { position: absolute; color: var(--osd); font: 400 clamp(12px, 2.7vmin, 19px)/1.2 "Y2K Mono", monospace;
+  .osd { position: absolute; color: var(--osd); font: 400 clamp(12px, 2.7vmin, 19px)/1.2 "GL2 OSD", monospace;
     text-shadow: 1px 1px 0 #000, 0 0 3px #000; letter-spacing: .06em; pointer-events: none; }
   #osd-tl { top: 6%; left: 5%; } #osd-tr { top: 6%; right: 5%; text-align: right; }
   #osd-bl { bottom: 6%; left: 5%; } #osd-br { bottom: 6%; right: 5%; text-align: right; }
@@ -36,11 +34,11 @@
   #importbtn { grid-area: imp; } #lens { grid-area: lens; } #nightbtn { grid-area: night; } #setbtn { grid-area: menu; } #clipsbtn { grid-area: clips; } #recbtn { grid-area: rec; }
   #bar .btn { min-width: 0; width: 100%; max-width: 92px; padding: 0 4px; }
   .btn { background: #1c1c1e; color: #eee; border: 1px solid #333; border-radius: 999px; min-width: 58px; height: 44px;
-    font: 400 10px/1 "Y2K Wide", sans-serif; letter-spacing: .06em; padding: 0 12px; }
+    font: 400 10px/1 "GL2 OSD", monospace; letter-spacing: .06em; padding: 0 12px; }
   .btn:active { background: #333; }
   /* REC: small camcorder start/stop key with a red tally light */
   #recbtn { grid-area: rec; display: inline-flex; align-items: center; justify-content: center; gap: 9px; width: 112px; height: 40px; padding: 0;
-    border-radius: 7px; border: 1px solid #0d0d0d; color: #d8d8d8; font: 400 11px/1 "Y2K Wide", sans-serif; letter-spacing: .18em;
+    border-radius: 7px; border: 1px solid #0d0d0d; color: #d8d8d8; font: 400 11px/1 "GL2 OSD", monospace; letter-spacing: .18em;
     background: repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 3px), linear-gradient(#4a4c51, #2b2d31 60%, #222327);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -2px 2px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.6); }
   #recbtn:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0,0,0,.6); }
@@ -61,7 +59,7 @@
   .grp { break-inside: avoid; padding-bottom: 2px; }
   /* W-T zoom slider */
   #zoomctl { grid-area: zoom; --r: 0; display: flex; align-items: center; gap: 10px; width: min(78%, 330px); height: 36px; touch-action: none; user-select: none; }
-  #zoomctl .zl { font: 400 11px/1 "Y2K Wide", sans-serif; color: #cfcfcf; width: 12px; text-align: center; }
+  #zoomctl .zl { font: 400 11px/1 "GL2 OSD", monospace; color: #cfcfcf; width: 12px; text-align: center; }
   #zoomctl .ztrack { position: relative; flex: 1; height: 12px; border-radius: 6px; background: linear-gradient(#0b0b0c, #1b1c1f);
     box-shadow: inset 0 2px 4px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.15);
     background-image: repeating-linear-gradient(90deg, transparent 0 9%, rgba(255,255,255,.18) 9% calc(9% + 1px)), linear-gradient(#0b0b0c, #1b1c1f); }
@@ -103,15 +101,15 @@
   /* power + boot (one screen) */
   body.booting #a2hs, body.booting #powermsg { opacity: 0; pointer-events: none; }
   #boot { display: flex; flex-direction: column; align-items: center; }
-  #boot .logo { font: 900 clamp(34px, 9.5vmin, 84px)/1 "Y2K Display", sans-serif; letter-spacing: .02em; color: #e3261c; }
-  #boot .tag { margin-top: 14px; color: #bdbdbd; font: 600 clamp(10px, 2.2vmin, 14px)/1 -apple-system, system-ui, sans-serif; letter-spacing: .45em; }
+  #boot .logo { font: 900 clamp(34px, 9.5vmin, 84px)/1 "GL2 OSD", monospace; letter-spacing: .02em; color: #e3261c; }
+  #boot .tag { margin-top: 14px; color: #bdbdbd; font: 600 clamp(10px, 2.2vmin, 14px)/1 "GL2 OSD", monospace; letter-spacing: .45em; }
   body.booting #boot { animation: logoPulse 1.2s ease-in-out forwards; }
   @keyframes logoPulse { 0% { opacity: 1; } 15% { opacity: .35; } 35% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
   /* camcorder power slide switch */
   #pswitch { margin-top: 40px; display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 12px; padding: 14px 18px 12px;
     border-radius: 12px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 3px), linear-gradient(#55585e, #33353a 55%, #26282c);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.25), inset 0 -2px 3px rgba(0,0,0,.5), 0 6px 18px rgba(0,0,0,.7); touch-action: none; }
-  #pswitch .lbl { font: 400 10px/1 "Y2K Wide", sans-serif; letter-spacing: .12em; color: #e8e8e8; text-shadow: 0 1px 0 rgba(0,0,0,.6); }
+  #pswitch .lbl { font: 400 10px/1 "GL2 OSD", monospace; letter-spacing: .12em; color: #e8e8e8; text-shadow: 0 1px 0 rgba(0,0,0,.6); }
   #pswitch .lbl.on { color: #9fe8a6; }
   #pswitch .track { position: relative; width: 124px; height: 34px; border-radius: 6px; background: linear-gradient(#0b0b0c, #1b1c1f);
     box-shadow: inset 0 3px 6px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.18); }
@@ -119,7 +117,7 @@
     background: repeating-linear-gradient(90deg, #f0f0f0 0 2px, #9a9a9a 2px 4px), #ccc; box-shadow: 0 2px 4px rgba(0,0,0,.8), inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.35); }
   #pswitch .knob::after { content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ff6b5c, #b3140b); box-shadow: 0 0 0 2px #333; }
   body.booting #pswitch .knob, body.on #pswitch .knob { left: 65px; }
-  #pswitch .led { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; font: 400 8px/1 "Y2K Wide", sans-serif; letter-spacing: .2em; color: #aaa; }
+  #pswitch .led { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; font: 400 8px/1 "GL2 OSD", monospace; letter-spacing: .2em; color: #aaa; }
   #pswitch .led b { width: 7px; height: 7px; border-radius: 50%; background: #2a3a2b; box-shadow: inset 0 1px 1px rgba(0,0,0,.8); }
   body.booting #pswitch .led b { background: #6dff7a; box-shadow: 0 0 8px #6dff7a; }
   #boot .logo { margin-bottom: 4px; }
@@ -153,6 +151,78 @@
   #a2hs { margin-top: 26px; color: #888; font-size: 13px; max-width: 320px; line-height: 1.4; }
   #err { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 100px); z-index: 30; background: #5a1512; color: #fff; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
   video.hidden { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+
+  /* ===== GL2 theme: silver body, blue LCD menus, glossy blue keys ===== */
+  :root { --osd: #f4f4f4; --accent: #39c6d6; --lcd1: #1844b8; --lcd2: #2f74e0; --hl: #2fd3c8; --ink: #0d3466; --mag: #ff6fd8; }
+  html, body { font-family: "GL2 OSD", monospace; }
+  .osd { font-family: "GL2 OSD", monospace; letter-spacing: .04em;
+    text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 1px 1px 0 #000; }
+  #bar .btn { font: 400 16px/1 "GL2 OSD", monospace; letter-spacing: .04em; }
+  /* REC: pearl-silver key in the same glossy family, red tally kept as the only red */
+  #recbtn { font: 400 16px/1 "GL2 OSD", monospace; letter-spacing: .12em; color: #23384f; border: 1px solid #6f87a3; border-radius: 9px;
+    background: linear-gradient(#ffffff 0%, #e3eaf2 48%, #c3cfdc 52%, #dfe6ee 100%); text-shadow: 0 1px 0 rgba(255,255,255,.8);
+    box-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px rgba(40,70,110,.3), 0 2px 3px rgba(0,0,0,.55); }
+  #recbtn:active { transform: translateY(1px); background: linear-gradient(#d4dde8, #b7c5d4); box-shadow: inset 0 2px 4px rgba(20,40,70,.45); }
+  #recbtn .tally { background: #7a2a26; box-shadow: inset 0 1px 1px rgba(0,0,0,.5); }
+  /* zoom: silver track, chrome knob */
+  #zoomctl .zl { font: 400 16px/1 "GL2 OSD", monospace; color: #cfe0f5; }
+  #zoomctl .ztrack, #zoomctl .ztrack[style] { background: repeating-linear-gradient(90deg, transparent 0 9%, rgba(13,52,102,.35) 9% calc(9% + 1px)), linear-gradient(#9fb2c8, #dfe7f0);
+    box-shadow: inset 0 2px 3px rgba(10,30,60,.6), 0 1px 0 rgba(255,255,255,.25); }
+  #zoomctl .zknob { background: linear-gradient(#ffffff, #c9d4e0 50%, #aebdcd 52%, #e4eaf1); border: 1px solid #5d7a99; box-shadow: 0 2px 4px rgba(0,0,0,.6), inset 0 1px 0 #fff; }
+  /* battery + tape beside REC (portrait only) */
+  #battwidget, #tapewidget { display: none; }
+  #battwidget { grid-area: batt; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; border: 1px solid #5d7a99;
+    background: linear-gradient(var(--lcd1), var(--lcd2)); box-shadow: inset 0 1px 3px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.15); }
+  #battwidget .bcell { position: relative; display: inline-flex; gap: 2px; padding: 2px; width: 34px; height: 16px; border: 2px solid #f4f4f4; }
+  #battwidget .bcell::after { content: ""; position: absolute; right: -6px; top: 3px; width: 3px; height: 6px; background: #f4f4f4; }
+  #battwidget .bcell i { flex: 1; background: #f4f4f4; }
+  #battwidget .blbl { font: 400 16px/1 "GL2 OSD", monospace; color: #f4f4f4; text-shadow: 1px 1px 0 #000; }
+  #tapewidget { grid-area: tape; line-height: 0; filter: drop-shadow(0 2px 2px rgba(0,0,0,.6)); }
+  #tapewidget .reel { animation: reel 1.6s linear infinite; }
+  @keyframes reel { to { transform: rotate(360deg); } }
+  @media (orientation: portrait) {
+    #bar { grid-template-areas: "zoom zoom zoom zoom zoom" "imp lens night menu clips" "batt batt rec tape tape"; }
+    #battwidget { display: inline-flex; } #tapewidget { display: block; }
+  }
+  /* sheets = GL2 blue LCD menu screens */
+  .sheet { background: linear-gradient(160deg, var(--lcd1), var(--lcd2)); color: #fff; text-transform: uppercase; letter-spacing: .04em;
+    text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000; }
+  .sheet h2 { font: 400 24px/1.1 "GL2 OSD", monospace; color: #fff; }
+  .sheet h3 { font: 400 16px/1.2 "GL2 OSD", monospace; color: #cfe6ff; letter-spacing: .04em; }
+  .sheet .btn, .seg button, .cliprow button, .big { font: 400 16px/1 "GL2 OSD", monospace !important; text-transform: uppercase; text-shadow: 0 1px 0 rgba(255,255,255,.7);
+    color: var(--ink); border: 1px solid #2a5f9e; border-radius: 9px; background: linear-gradient(#e9f5ff 0%, #b9dcfb 48%, #7fb8ec 52%, #a9d3f8 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -2px 3px rgba(20,70,140,.35), 0 2px 3px rgba(0,0,0,.45); }
+  .sheet .btn { height: 38px; padding: 0 16px; }
+  .seg button { padding: 10px 6px; }
+  .seg button.on { color: #062a2a; border-color: #138f88; font-weight: 400;
+    background: linear-gradient(#e6fffd 0%, #9ff0ea 48%, #2fd3c8 52%, #7fe6de 100%); box-shadow: 0 0 8px rgba(47,211,200,.6), inset 0 1px 0 #fff; }
+  label.sl { font: 400 16px/1.2 "GL2 OSD", monospace; grid-template-columns: 170px 1fr; }
+  input[type=range] { accent-color: var(--hl); }
+  .muted { color: #e2efff; font: 400 16px/1.4 "GL2 OSD", monospace; text-transform: none; }
+  .clip video { background: #0b1d40; border: 2px solid #9fc4ef; border-radius: 6px; }
+  .cliprow { font: 400 16px/1.2 "GL2 OSD", monospace; text-transform: none; }
+  .cliprow small { color: #cfe6ff; }
+  .cliprow .del { color: #7a0c5c; background: linear-gradient(#fff0fb 0%, #ffc6ee 48%, #ff8fdc 52%, #ffc0ec 100%); border-color: #b0378e; }
+  .big.alt { color: var(--ink); background: linear-gradient(#ffffff 0%, #e3eaf2 48%, #c3cfdc 52%, #dfe6ee 100%); border-color: #6f87a3; }
+  #convert { background: linear-gradient(160deg, rgba(24,68,184,.94), rgba(47,116,224,.94)); }
+  #progwrap { background: #0b1d40; border: 1px solid #9fc4ef; }
+  #convprog { background: var(--hl); }
+  #err { background: linear-gradient(var(--lcd1), var(--lcd2)); border: 2px solid #9fc4ef; color: #fff; font: 400 16px/1.35 "GL2 OSD", monospace;
+    text-shadow: 1px 1px 0 #000; }
+  /* power screen: GL2 blue screen, silver power switch */
+  #power { background: radial-gradient(ellipse at 50% 40%, var(--lcd2), var(--lcd1) 70%, #0c2a7a); }
+  #boot .logo { font: 400 clamp(38px, 10vmin, 88px)/1 "GL2 OSD", monospace; color: #fff; letter-spacing: .02em;
+    text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000, 3px 3px 0 #000; }
+  #pswitch { background: linear-gradient(#f4f7fa, #d3dce6 50%, #bcc8d5 52%, #dde4ec); border: 1px solid #6f87a3;
+    box-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px rgba(40,70,110,.3), 0 6px 18px rgba(0,0,0,.45); }
+  #pswitch .lbl { font: 400 16px/1 "GL2 OSD", monospace; color: #23384f; text-shadow: 0 1px 0 rgba(255,255,255,.8); }
+  #pswitch .lbl.on { color: #1b7a3a; }
+  #pswitch .track { background: linear-gradient(#24364d, #3d5572); box-shadow: inset 0 3px 6px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.6); }
+  #pswitch .knob { background: linear-gradient(#ffffff, #c9d4e0 50%, #aebdcd 52%, #e4eaf1); border: 1px solid #5d7a99; }
+  #pswitch .led { font: 400 16px/1 "GL2 OSD", monospace; color: #23384f; }
+  #powermsg, #a2hs { color: #e2efff; font: 400 16px/1.4 "GL2 OSD", monospace; text-shadow: 1px 1px 0 #000; }
+  /* burned-in stamp on: hide the live date/time so it isn't shown twice */
+  body.stamp #osd-br { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -181,6 +251,18 @@
     <button class="btn" id="nightbtn">NIGHT</button>
     <button class="btn hide-rec" id="setbtn">MENU</button>
     <button class="btn hide-rec" id="clipsbtn">CLIPS</button>
+    <div id="battwidget" aria-hidden="true"><span class="bcell"><i></i><i></i><i></i><i></i></span><span class="blbl">BATT</span></div>
+    <div id="tapewidget" aria-hidden="true">
+      <svg viewBox="0 0 66 42" width="66" height="42">
+        <defs><linearGradient id="tshell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef3f8"/><stop offset=".5" stop-color="#c9d3de"/><stop offset=".52" stop-color="#b3bfcc"/><stop offset="1" stop-color="#d7dee6"/></linearGradient></defs>
+        <rect x="1" y="1" width="64" height="40" rx="5" fill="url(#tshell)" stroke="#5d7a99" stroke-width="1.2"/>
+        <rect x="9" y="8" width="48" height="20" rx="3" fill="#10243f" stroke="#5d7a99" stroke-width=".8"/>
+        <path d="M21 18 C28 25, 38 25, 45 18" stroke="#3a2a1a" stroke-width="3" fill="none" opacity=".9"/>
+        <g class="reel" style="transform-origin:21px 18px"><circle cx="21" cy="18" r="7" fill="#e9eef4"/><circle cx="21" cy="18" r="2.2" fill="#10243f"/><path d="M21 11v4M21 21v4M14 18h4M24 18h4" stroke="#10243f" stroke-width="1.6"/></g>
+        <g class="reel" style="transform-origin:45px 18px"><circle cx="45" cy="18" r="7" fill="#e9eef4"/><circle cx="45" cy="18" r="2.2" fill="#10243f"/><path d="M45 11v4M45 21v4M38 18h4M48 18h4" stroke="#10243f" stroke-width="1.6"/></g>
+        <text x="33" y="37" text-anchor="middle" font-family="GL2 OSD, monospace" font-size="7" fill="#2a4a70">MiniDV</text>
+      </svg>
+    </div>
   </div>
 </div>
 
@@ -191,14 +273,14 @@
 <div class="sheet" id="settings">
   <h2>Menu <button class="btn" data-close="#settings">DONE</button></h2>
   <div class="grp-wrap">
+  <div class="grp"><h3>Date / time burned into video</h3><div class="seg" data-opt="stamp"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
   <div class="grp"><h3>Camera</h3><div class="seg" data-opt="cam"><button data-v="gl2">GL2 · MiniDV</button><button data-v="vhs">CKC021 · VHS-C</button></div></div>
   <div class="grp"><h3>Gain (more = brighter + noisier, like low light)</h3><div class="seg" data-opt="gain"><button data-v="0">0dB</button><button data-v="6">+6dB</button><button data-v="12">+12dB</button><button data-v="18">+18dB</button></div></div>
   <div class="grp"><h3>Recording mode</h3><div class="seg" data-opt="mode"><button data-v="60i">60i (smooth video)</button><button data-v="30p">Frame mode 30p</button></div></div>
-  <div class="grp"><h3>White balance</h3><div class="seg" data-opt="wb"><button data-v="auto">Auto</button><button data-v="daylight">☀ Daylight</button><button data-v="indoor">💡 Indoor</button></div></div>
+  <div class="grp"><h3>White balance</h3><div class="seg" data-opt="wb"><button data-v="auto">Auto</button><button data-v="daylight">Daylight</button><button data-v="indoor">Indoor</button></div></div>
   <div class="grp"><h3>Aspect</h3><div class="seg" data-opt="aspect"><button data-v="4:3">4:3</button><button data-v="16:9">16:9</button></div></div>
   <div class="grp"><h3>Output size</h3><div class="seg" data-opt="size"><button data-v="sd">640×480 (true SD)</button><button data-v="hd">2× upscaled</button></div></div>
-  <div class="grp"><h3>Date stamp burned in</h3><div class="seg" data-opt="stamp"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
-  <div class="grp"><h3>Look</h3></div>
+    <div class="grp"><h3>Look</h3></div>
   <div class="grp"><label class="sl">Motion trails<input type="range" min="0" max="1.3" step="0.05" data-k="trail"></label></div>
   <div class="grp"><label class="sl">Low-light green<input type="range" min="0" max="2" step="0.05" data-k="cast"></label></div>
   <div class="grp"><label class="sl">Handheld shake<input type="range" min="0" max="2" step="0.05" data-k="shake"></label></div>
