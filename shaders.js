@@ -59,16 +59,17 @@ vec3 nightVision(vec3 col, vec2 u){
   if (uNight < 0.5) return col;
   // soft, gain-boosted image: shadows lifted hard, detail smeared by the high gain
   float y = mix(lum(col), lum(S(u, uLod+2.2)), 0.45);
-  y = pow(clamp(y*1.9 + 0.04, 0.0, 1.4), 0.75);
+  y = pow(clamp(y*1.45 + 0.02, 0.0, 1.2), 0.85);
   // any light source blooms into a wide glow (intensifier-style halo)
   vec2 px = vec2(1.0/uScene.x, 1.0/uScene.y);
-  float glow = max(lum(S(u, uLod+3.5))-0.5, 0.0)*2.0;
+  // halo only from real light sources (near-clipping), small and soft
+  float glow = max(lum(S(u, uLod+2.5))-0.82, 0.0)*1.2;
   float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)) + uTime*7.0)*43758.5453)*0.785398;
   for (int i = 0; i < 8; i++) {
     float a = float(i)*0.785398 + jit;
     vec2 dir = vec2(cos(a), sin(a));
-    glow += max(lum(S(u + dir*px*16.0, uLod+4.0))-0.28, 0.0)*1.5;
-    glow += max(lum(S(u + dir*px*36.0, uLod+5.0))-0.2, 0.0)*1.3;
+    glow += max(lum(S(u + dir*px*10.0, uLod+3.0))-0.8, 0.0)*0.22;
+    glow += max(lum(S(u + dir*px*22.0, uLod+4.0))-0.75, 0.0)*0.12;
   }
   y += glow;
   vec3 c = vec3(0.30, 1.0, 0.40)*y + vec3(0.0, 0.04, 0.012);

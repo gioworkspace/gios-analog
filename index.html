@@ -50,8 +50,8 @@
   body.recording .hide-rec { opacity: .3; pointer-events: none; }
   @media (orientation: landscape) {
     #app { flex-direction: row; }
-    #bar { grid-template-columns: 82px 82px 46px; grid-template-rows: repeat(4, auto); grid-template-areas: "imp lens zoom" "rec rec zoom" "night menu zoom" "clips clips zoom"; align-content: center; gap: 10px 8px; padding: 8px 12px; }
-    #bar .btn { width: 82px; }
+    #bar { grid-template-columns: 112px 46px; grid-template-rows: repeat(6, auto); grid-template-areas: "imp zoom" "lens zoom" "night zoom" "rec zoom" "menu zoom" "clips zoom"; align-content: center; justify-items: center; gap: 8px 10px; padding: 8px 12px; }
+    #bar .btn, #bar #recbtn { width: 112px; max-width: none; height: 38px; }
     /* menu: two columns so it fits a short screen */
     #settings .grp-wrap { columns: 2; column-gap: 32px; }
     /* converting panel: side panel so the viewfinder stays visible */
