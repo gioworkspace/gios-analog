@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
 // ---------- settings ----------
-const LOOK = { trail: 0.7, cast: 0.5, shake: 0.6, ca: 0.8, smear: 0.8, sharp: 0.5, bloom: 0.8, noise: 0.7, comp: 0.4, vig: 0.4 };
+const LOOK = { trail: 0.7, cast: 0.5, shake: 0.6, ca: 0.8, sharp: 0.5, bloom: 0.8, noise: 0.7, comp: 0.4, vig: 0.4 };
 const DEFAULTS = Object.assign({ cam: 'gl2', gain: 0, wb: 'auto', mode: '60i', aspect: '4:3', size: 'sd', stamp: false }, LOOK);
 let S = Object.assign({}, DEFAULTS);
 try { Object.assign(S, JSON.parse(localStorage.getItem('dv3ccd-settings-v4') || '{}')); } catch (e) {}
@@ -122,11 +122,6 @@ function render(video) {
   const gainN = S.night ? Math.max(S.gain / 18, 0.8) : S.gain / 18;
 
   const cur = targets[frameNo & 1], prev = targets[(frameNo + 1) & 1];
-  // smear pass: one row, one value per column
-  gl.bindFramebuffer(gl.FRAMEBUFFER, smearFb); gl.viewport(0, 0, sceneW, 1);
-  gl.useProgram(PS.p);
-  gl.uniform1i(PS.u.uSrc, 0); gl.uniform4fv(PS.u.uCrop, crop); gl.uniform1f(PS.u.uLod, lod); gl.uniform1f(PS.u.uSmear, +S.smear); gl.uniform1f(PS.u.uPx, 12 / sceneW);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, smearTex); gl.activeTexture(gl.TEXTURE0);
   // pass A
   gl.bindFramebuffer(gl.FRAMEBUFFER, cur.fb); gl.viewport(0, 0, sceneW, sceneH);
@@ -147,7 +142,7 @@ function render(video) {
   gl.uniform1i(b.uCur, 0); gl.uniform1i(b.uPrev, 1);
   gl.uniform2f(b.uScene, sceneW, sceneH); gl.uniform1f(b.uInterlace, S.mode === '60i' ? 1 : 0);
   gl.uniform1f(b.uComp, +S.comp); gl.uniform1f(b.uNoise, +S.noise); gl.uniform1f(b.uGainN, gainN);
-  gl.uniform1f(b.uFrame, frameNo % 997); gl.uniform1f(b.uVig, +S.vig + (S.night ? 0.9 : 0)); gl.uniform1f(b.uVHS, S.cam === 'vhs' ? 1 : 0);
+  gl.uniform1f(b.uFrame, frameNo % 997); gl.uniform1f(b.uVig, +S.vig + (S.night ? 0.9 : 0)); gl.uniform1f(b.uVHS, S.cam === 'vhs' ? 1 : 0); gl.uniform1f(b.uNight, S.night ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.activeTexture(gl.TEXTURE0);
   frameNo++; firstFrame = false;

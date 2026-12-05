@@ -55,11 +55,25 @@ vec3 lowLight(vec3 col){
   return col;
 }
 // NightShot-style infrared mode: everything turns phosphor green, lifted and glowing.
-vec3 nightVision(vec3 col){
+vec3 nightVision(vec3 col, vec2 u){
   if (uNight < 0.5) return col;
-  float y = lum(col);
-  y = pow(clamp(y*1.45 + 0.03, 0.0, 1.25), 0.9);
-  return vec3(0.28, 1.0, 0.38)*y + vec3(0.0, 0.035, 0.01);
+  // soft, gain-boosted image: shadows lifted hard, detail smeared by the high gain
+  float y = mix(lum(col), lum(S(u, uLod+2.2)), 0.45);
+  y = pow(clamp(y*1.9 + 0.04, 0.0, 1.4), 0.75);
+  // any light source blooms into a wide glow (intensifier-style halo)
+  vec2 px = vec2(1.0/uScene.x, 1.0/uScene.y);
+  float glow = max(lum(S(u, uLod+3.5))-0.5, 0.0)*2.0;
+  float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)) + uTime*7.0)*43758.5453)*0.785398;
+  for (int i = 0; i < 8; i++) {
+    float a = float(i)*0.785398 + jit;
+    vec2 dir = vec2(cos(a), sin(a));
+    glow += max(lum(S(u + dir*px*16.0, uLod+4.0))-0.28, 0.0)*1.5;
+    glow += max(lum(S(u + dir*px*36.0, uLod+5.0))-0.2, 0.0)*1.3;
+  }
+  y += glow;
+  vec3 c = vec3(0.30, 1.0, 0.40)*y + vec3(0.0, 0.04, 0.012);
+  c = mix(c, vec3(0.85, 1.0, 0.85), smoothstep(0.95, 1.6, y));   // hot spots burn out toward white-green
+  return c;
 }
 vec3 vhsA(vec2 u){
   float px = 1.0/uScene.x;
@@ -85,7 +99,6 @@ vec3 vhsA(vec2 u){
   vec3 col = toRGB(vec3(Y, cs*vec2(0.82,1.08)));        // weak blues, hot reds
   vec3 b1 = S(u, uLod+3.0), b2 = S(u, uLod+5.0);
   col += (max(b1-0.65,0.0)*1.5 + max(b2-0.6,0.0)*1.3)*uBloom;
-  col += textureLod(uSmearTex, vec2(u.x, 0.5), 0.0).rgb;
   col *= uWB * vec3(1.04,1.0,0.93);
   col *= 1.0 + uGainN*0.45;
   float y2 = lum(col); col = y2 + (col-y2)*0.92;
@@ -96,7 +109,7 @@ vec3 vhsA(vec2 u){
   return min(col, vec3(0.97));
 }
 void main(){
-  if (uVHS > 0.5) { o = vec4(trail(nightVision(lowLight(vhsA(uv)))), 1.0); return; }
+  if (uVHS > 0.5) { o = vec4(trail(nightVision(lowLight(vhsA(uv)), uv)), 1.0); return; }
   vec2 u = uv;
   float px = 1.0/uScene.x;
   vec3 c  = sampleCA(u, uLod+1.35);                     // CCD/lens softness at SD
@@ -112,7 +125,6 @@ void main(){
   vec3 b1 = S(u, uLod+3.5), b2 = S(u, uLod+5.5);
   col += (max(b1-0.72,0.0)*1.3 + max(b2-0.66,0.0)*1.1)*uBloom;
   // CCD vertical smear (per-column profile computed in the smear pass)
-  col += textureLod(uSmearTex, vec2(u.x, 0.5), 0.0).rgb;
   // colour science: warm-ish Canon-style matrix, punchy reds, cyan-leaning blues
   col *= uWB;
   col *= 1.0 + uGainN*0.45;
@@ -129,7 +141,7 @@ void main(){
   vec3 k = vec3(0.80);                         // per-channel knee, then hard clip:
   col = mix(col, k + (col-k)*0.42, step(k,col)); // skies clip cyan, skin clips yellow
   col = min(col, vec3(0.985));
-  o = vec4(trail(nightVision(lowLight(col))),1.0);
+  o = vec4(trail(nightVision(lowLight(col), u)),1.0);
 }`;
 
 const PASS_SMEAR = `#version 300 es
@@ -161,7 +173,7 @@ precision highp float;
 in vec2 uv; out vec4 o;
 uniform sampler2D uCur, uPrev;
 uniform vec2 uScene;
-uniform float uInterlace, uComp, uNoise, uGainN, uFrame, uVig, uVHS;
+uniform float uInterlace, uComp, uNoise, uGainN, uFrame, uVig, uVHS, uNight;
 const vec3 LW = vec3(0.299,0.587,0.114);
 float h(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p, p.yxz+33.33); return fract((p.x+p.y)*p.z); }
 vec3 toYUV(vec3 c){ float y=dot(c,LW); return vec3(y,(c.b-y)*0.565,(c.r-y)*0.713); }
@@ -235,10 +247,18 @@ void main(){
   float n = h(vec3(sp, uFrame)) + h(vec3(sp+17.0, uFrame+3.1)) - 1.0;
   vec2 cb = vec2(floor(sp.x/4.0), sp.y);
   vec2 cn = vec2(h(vec3(cb, uFrame+7.7)), h(vec3(cb+31.0, uFrame+9.1)))*2.0-1.0;
-  float fp = (h(vec3(sp.x, 1.0, 5.0)) - 0.5) * 0.025 * uGainN * uNoise;
-  yuv.x += n*amp + fp;
-  yuv.yz += cn*amp*0.8;
-  c = toRGB(yuv);
+  if (uNight > 0.5) {
+    // intensifier noise: coarse, crawling grain over everything, plus random sparkles
+    vec2 gp = floor(sp/1.5);
+    float gn = h(vec3(gp, uFrame)) + h(vec3(gp+11.0, uFrame+5.3)) + h(vec3(gp+23.0, uFrame+2.7)) - 1.5;
+    float sparkle = step(0.9985, h(vec3(sp, uFrame+13.0)));
+    float gy = yuv.x;
+    c += vec3(0.30, 1.0, 0.40) * (gn*(0.10 + 0.08*(1.0-gy))*max(uNoise, 0.5) + sparkle*0.5);
+  } else {
+    yuv.x += n*amp;
+    yuv.yz += cn*amp*0.8;
+    c = toRGB(yuv);
+  }
   vec2 d2 = uv-0.5;
   c *= 1.0 - uVig*0.7*dot(d2,d2);
   o = vec4(clamp(c,0.0,1.0),1.0);
