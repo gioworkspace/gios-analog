@@ -4,7 +4,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 
 // ---------- settings ----------
 const LOOK = { trail: 0.7, cast: 0.5, shake: 0.6, ca: 0.8, sharp: 0.5, bloom: 0.8, noise: 0.7, comp: 0.4, vig: 0.4 };
-const DEFAULTS = Object.assign({ cam: 'gl2', gain: 0, wb: 'auto', mode: '60i', aspect: '4:3', size: 'sd', stamp: false }, LOOK);
+const DEFAULTS = Object.assign({ cam: 'gl2', gain: 0, wb: 'auto', mode: '60i', aspect: '4:3', size: 'sd', stamp: false, mic: true, light: 'auto', haptics: true }, LOOK);
 let S = Object.assign({}, DEFAULTS);
 try { Object.assign(S, JSON.parse(localStorage.getItem('dv3ccd-settings-v4') || '{}')); } catch (e) {}
 const saveSettings = () => localStorage.setItem('dv3ccd-settings-v4', JSON.stringify(S));
@@ -274,7 +274,50 @@ async function startCamera() {
   const isFront = lens ? /front/i.test(lens.label) : facing === 'user';
   if (!converting) setSource(camVideo, isFront);
   $('#lens').textContent = lens ? lensName(lens.label) : (isFront ? 'FRONT' : 'BACK');
+  torchOn = null; applyLight();
 }
+
+// ---------- Flash / light: the iPhone torch (back camera only) ----------
+// AUTO turns it on when the scene gets dark and off again when it is bright.
+let torchOn = null, darkScene = false;
+const lumCv = document.createElement('canvas'); lumCv.width = 16; lumCv.height = 12;
+const lumCtx = lumCv.getContext('2d', { willReadFrequently: true });
+function torchTrack() {
+  const t = camStream && camStream.getVideoTracks()[0];
+  if (!t || t.readyState !== 'live' || !t.getCapabilities) return null;
+  const c = t.getCapabilities();
+  return c && c.torch ? t : null;
+}
+function applyLight() {
+  const t = torchTrack(); if (!t) return;
+  const want = S.light === 'on' || (S.light === 'auto' && darkScene);
+  if (want === torchOn) return;
+  torchOn = want;
+  t.applyConstraints({ advanced: [{ torch: want }] }).catch(() => { torchOn = null; });
+  const o = $('#osd-light'); if (o) o.textContent = want ? ' LIGHT' : '';
+}
+setInterval(() => {                       // one tiny 16x12 sample a second, never per frame
+  if (S.light !== 'auto' || !camStream || !torchTrack() || camVideo.readyState < 2) return;
+  try {
+    lumCtx.drawImage(camVideo, 0, 0, 16, 12);
+    const d = lumCtx.getImageData(0, 0, 16, 12).data; let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    const lum = sum / (d.length / 4) / 255;
+    if (!darkScene && lum < 0.1) darkScene = true;
+    else if (darkScene && !torchOn && lum > 0.2) darkScene = false;
+    else if (darkScene && torchOn && lum > 0.6) darkScene = false;
+    applyLight();
+  } catch (e) {}
+}, 1000);
+
+// ---------- Haptics: a light tick on every key press ----------
+// iOS Safari gives a haptic tick when a switch checkbox is toggled; elsewhere use vibrate.
+function haptic() {
+  if (!S.haptics) return;
+  if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} return; }
+  const l = $('#hapsw'); if (l) l.click();
+}
+document.addEventListener('click', e => { if (e.target.closest('button, .modelbl span, .srow.link')) haptic(); }, true);
 function lensName(l) {
   if (/ultra/i.test(l)) return '0.5×';
   if (/tele/i.test(l)) return '5×';
@@ -402,26 +445,10 @@ recoverParts().then(n => { if (n) showErr(new Error(`Recovered ${n} clip${n > 1 
 async function refreshClips() {
   let clips = [];
   try { clips = await tx('readonly', s => s.getAll()) || []; } catch (e) {}
-  $('#clipsbtn').textContent = `CLIPS${clips.length ? ' ' + clips.length : ''}`;
-  const list = $('#cliplist'); list.querySelectorAll('video').forEach(v => URL.revokeObjectURL(v.src)); list.innerHTML = '';
-  if (!clips.length) list.innerHTML = '<p class="muted">No clips yet. Press the red button to record, or Import a video from Photos.</p>';
-  clips.reverse().forEach(c => {
-    const el = document.createElement('div'); el.className = 'clip';
-    const url = URL.createObjectURL(c.blob);
-    el.innerHTML = `<video controls playsinline preload="auto"></video>
-      <div class="cliprow"><span>${c.name}<br><small>${(c.blob.size / 1e6).toFixed(1)} MB</small></span>
-      <button class="save">Save to Photos</button><button class="del">Delete</button></div>`;
-    const v = el.querySelector('video'); v.src = url; v.load();
-    el.querySelector('.save').onclick = () => saveClip(c);
-    const del = el.querySelector('.del');
-    del.onclick = async () => {
-      // two taps instead of confirm(), which some viewers block
-      if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Tap again'; setTimeout(() => { delete del.dataset.armed; del.textContent = 'Delete'; }, 3000); return; }
-      await tx('readwrite', s => s.delete(c.id)); refreshClips();
-    };
-    list.appendChild(el);
-  });
+  if (typeof UI !== 'undefined') UI.renderClips(clips);
 }
+async function deleteClip(id) { await tx('readwrite', s => s.delete(id)); await refreshClips(); }
+async function setFav(c, fav) { c.fav = fav; await tx('readwrite', s => s.put(c)); await refreshClips(); }
 let claudeDl;
 if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { claudeDl = d; }).catch(() => {});
 async function saveClip(c) {
@@ -484,7 +511,7 @@ $('#convcancel').onclick = () => {
 function finishConvert() {
   converting = false; stampDate = null; fileVideo.pause();
   URL.revokeObjectURL(fileVideo.src);
-  if (micGain) { micGain.gain.value = 1; fileGain.gain.value = 0; }
+  if (micGain) { fileGain.gain.value = 0; applyMic(); }
   hide('#convert');
   if (!camStream) { loopToken++; return; }
   const lens = lenses[lensIdx];
@@ -494,7 +521,7 @@ function finishConvert() {
 // ---------- UI ----------
 const show = s => $(s).classList.add('open');
 const hide = s => $(s).classList.remove('open');
-function openClips() { show('#clips'); }
+function openClips() { UI.go('playback'); }
 function showErr(e) { console.error(e); const el = $('#err'); el.textContent = (e && e.message) || String(e); el.hidden = false; setTimeout(() => el.hidden = true, 6000); }
 
 function phonePortrait() { return innerHeight > innerWidth; }
@@ -525,14 +552,17 @@ function updOSD() {
   $('#osd-zoom').textContent = zoom > 1.01 ? `D.ZOOM ${zoom.toFixed(1)}×` : '';
 }
 function bindSettings() {
-  $$('[data-opt]').forEach(group => {
-    const key = group.dataset.opt;
-    group.querySelectorAll('button').forEach(btn => {
-      btn.onclick = () => {
-        let v = btn.dataset.v; if (key === 'gain') v = +v; if (key === 'stamp') v = v === '1';
-        S[key] = v; saveSettings(); syncSettings();
-      };
+  $$('.tog[data-opt]').forEach(t => t.onclick = () => { const k = t.dataset.opt; S[k] = !S[k]; saveSettings(); syncSettings(); });
+  $$('.sel[data-opt]').forEach(sel => {
+    const k = sel.dataset.opt, vals = sel.dataset.vals.split('|');
+    sel.querySelectorAll('button[data-dir]').forEach(b => b.onclick = () => {
+      let i = vals.indexOf(String(S[k])); i = (i + +b.dataset.dir + vals.length) % vals.length;
+      S[k] = k === 'gain' ? +vals[i] : vals[i]; saveSettings(); syncSettings();
     });
+  });
+  $$('.seg[data-opt]').forEach(sg => {
+    const k = sg.dataset.opt, vals = sg.dataset.vals.split('|');
+    [...sg.children].forEach((b, i) => b.onclick = () => { S[k] = vals[i]; saveSettings(); syncSettings(); });
   });
   $$('input[type=range][data-k]').forEach(r => {
     r.oninput = () => { S[r.dataset.k] = +r.value; saveSettings(); };
@@ -541,16 +571,17 @@ function bindSettings() {
   syncSettings();
 }
 function syncSettings() {
-  $$('[data-opt]').forEach(group => {
-    const key = group.dataset.opt;
-    group.querySelectorAll('button').forEach(btn => {
-      let v = btn.dataset.v; if (key === 'gain') v = +v; if (key === 'stamp') v = v === '1';
-      btn.classList.toggle('on', S[key] === v);
-    });
+  $$('.tog[data-opt]').forEach(t => t.classList.toggle('isoff', !S[t.dataset.opt]));
+  $$('.sel[data-opt]').forEach(sel => {
+    const vals = sel.dataset.vals.split('|'), labels = sel.dataset.labels.split('|');
+    sel.querySelector('.v').textContent = labels[Math.max(0, vals.indexOf(String(S[sel.dataset.opt])))];
   });
+  $$('.seg[data-opt]').forEach(sg => { const vals = sg.dataset.vals.split('|'); [...sg.children].forEach((b, i) => b.classList.toggle('on', vals[i] === S[sg.dataset.opt])); });
   $$('input[type=range][data-k]').forEach(r => { r.value = S[r.dataset.k]; });
+  applyMic(); applyLight();
   updOSD();
 }
+function applyMic() { if (micGain && !converting) micGain.gain.value = S.mic === false ? 0 : 1; }
 
 // pinch to digital zoom on the viewfinder, double tap to reset
 (() => {
@@ -580,7 +611,7 @@ $('#lens').onclick = async () => {
   zoom = zoomTarget = 1; updOSD();
   try { await startCamera(); } catch (e) { if (e && e.name !== 'NotAllowedError') showErr(e); }
 };
-$('#setbtn').onclick = () => show('#settings');
+$('#setbtn').onclick = () => UI.go('settings');
 
 // W–T zoom rocker, like a camcorder: push it and the zoom motor runs at a
 // steady speed (further = faster), let go and it springs back and stops.
@@ -601,7 +632,7 @@ function syncZoomUI() {
   });
   zEl.addEventListener('pointermove', e => {
     if (!drag) return;
-    const d = drag.vert ? (drag.y - e.clientY) : (e.clientX - drag.x);
+    const d = drag.vert ? (e.clientY - drag.y) : (e.clientX - drag.x);   // towards T = zoom in
     rocker = Math.max(-1, Math.min(1, d / drag.half));
     syncZoomUI();
   });
@@ -618,34 +649,10 @@ function syncZoomUI() {
   }, 66);
 })();
 $('#clipsbtn').onclick = () => { refreshClips(); openClips(); };
+$('#importbtn2').onclick = () => { if (!rec) $('#fileinput').click(); };
 $('#importbtn').onclick = () => { if (!rec) $('#fileinput').click(); };
-$$('[data-close]').forEach(b => b.onclick = () => hide(b.dataset.close));
 
-// Power is a slide switch: drag the knob from OFF to CAMERA. Letting go
-// short of the end snaps it back.
-(() => {
-  const sw = $('#pswitch'), knob = sw.querySelector('.knob'), MIN = 3, MAX = 65;
-  let startX = 0, startLeft = MIN, dragging = false;
-  knob.addEventListener('pointerdown', e => {
-    if (document.body.classList.contains('booting')) return;
-    dragging = true; startX = e.clientX; startLeft = MIN;
-    knob.style.transition = 'none'; knob.setPointerCapture(e.pointerId); e.preventDefault();
-  });
-  knob.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    knob.style.left = Math.max(MIN, Math.min(MAX, startLeft + e.clientX - startX)) + 'px';
-  });
-  const end = e => {
-    if (!dragging) return;
-    dragging = false; knob.style.transition = '';
-    const x = parseFloat(knob.style.left) || MIN;
-    if (x >= MAX - 8) { knob.style.left = ''; powerOn(); }
-    else knob.style.left = '';
-  };
-  knob.addEventListener('pointerup', end);
-  knob.addEventListener('pointercancel', end);
-})();
-async function powerOn() {
+async function powerOn(mode = 'camera') {
   if (document.body.classList.contains('booting')) return;
   $('#powermsg').textContent = '';
   initAudio();
@@ -659,7 +666,7 @@ async function powerOn() {
       await startCamera();
       await findLenses();
       if (lenses.length) await startCamera();
-      await startMic();
+      await startMic(); applyMic();
       return null;
     } catch (e) {
       if (!PA || camStream) {
@@ -673,10 +680,11 @@ async function powerOn() {
     }
   })();
   await bootDone;
-  document.body.classList.remove('booting');
+  document.body.classList.remove('booting'); document.body.classList.add('on');
+  UI.go(mode);
   $('#power').classList.add('off'); fitVF();
   const failMsg = await init;
-  if (failMsg) { $('#power').classList.remove('off'); $('#powermsg').textContent = failMsg; }
+  if (failMsg) { $('#power').classList.remove('off'); document.body.classList.remove('on'); $('#powermsg').textContent = failMsg; UI.resetSwitch(); }
 };
 
 // ---------- boot sound: relay click, tape motor spin-up, two beeps, soft chime ----------
