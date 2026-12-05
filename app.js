@@ -35,10 +35,18 @@ function program(fs) {
   for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
   return { p, u };
 }
-let PA, PB, PS, PO, stampTex, stampCv, stampCtx, stampKey = '', smearTex, smearFb, smearW = 0, srcTex, targets = [], tW = 0, tH = 0, frameNo = 0, firstFrame = true;
+let PE, aeT = [], aeLast = 0, PA, PB, PS, PO, stampTex, stampCv, stampCtx, stampKey = '', smearTex, smearFb, smearW = 0, srcTex, targets = [], tW = 0, tH = 0, frameNo = 0, firstFrame = true;
 function initGL() {
   if (!gl) throw new Error('WebGL2 is not available on this browser.');
-  PA = program(PASS_A); PB = program(PASS_B); PS = program(PASS_SMEAR); PO = program(PASS_STAMP);
+  PA = program(PASS_A); PB = program(PASS_B); PS = program(PASS_SMEAR); PO = program(PASS_STAMP); PE = program(PASS_AE);
+  aeT = [0, 1].map(() => {
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fb };
+  });
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -123,11 +131,19 @@ function render(video) {
 
   const cur = targets[frameNo & 1], prev = targets[(frameNo + 1) & 1];
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, smearTex); gl.activeTexture(gl.TEXTURE0);
+  // slow auto exposure state (1x1, ping-pong)
+  { const now = performance.now(), dt = aeLast ? Math.min((now - aeLast) / 1000, 0.1) : 0.033; aeLast = now;
+    const aeCur = aeT[frameNo & 1], aePrev = aeT[(frameNo + 1) & 1];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, aeCur.fb); gl.viewport(0, 0, 1, 1); gl.useProgram(PE.p);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, aePrev.tex); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(PE.u.uSrc, 0); gl.uniform1i(PE.u.uState, 4); gl.uniform1f(PE.u.uDt, dt); gl.uniform1f(PE.u.uFirst, firstFrame ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, aeCur.tex); gl.activeTexture(gl.TEXTURE0); }
   // pass A
   gl.bindFramebuffer(gl.FRAMEBUFFER, cur.fb); gl.viewport(0, 0, sceneW, sceneH);
   gl.useProgram(PA.p); const a = PA.u;
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, prev.tex); gl.activeTexture(gl.TEXTURE0);
-  gl.uniform1i(a.uSrc, 0); gl.uniform1i(a.uSmearTex, 1); gl.uniform1i(a.uPrevScene, 2);
+  gl.uniform1i(a.uSrc, 0); gl.uniform1i(a.uSmearTex, 1); gl.uniform1i(a.uPrevScene, 2); gl.uniform1i(a.uAE, 4);
   gl.uniform1f(a.uTrail, +S.trail); gl.uniform1f(a.uCast, +S.cast); gl.uniform1f(a.uFirst, firstFrame ? 1 : 0); gl.uniform1f(a.uNight, S.night ? 1 : 0); gl.uniform4fv(a.uCrop, crop); gl.uniform1f(a.uLod, lod);
   gl.uniform2f(a.uScene, sceneW, sceneH); gl.uniform1f(a.uCA, +S.ca); gl.uniform1f(a.uSharp, +S.sharp);
   gl.uniform1f(a.uBloom, +S.bloom); gl.uniform1f(a.uGainN, gainN);
@@ -209,12 +225,23 @@ function initAudio() {
   if (!AC) return;
   actx = new AC();
   audioIn = actx.createGain();
-  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90;
-  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 13500;
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 110;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 11000;
   const mid = actx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 2500; mid.gain.value = 2; mid.Q.value = 0.8;
   const comp = actx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
   audioDest = actx.createMediaStreamDestination();
   audioIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(comp); comp.connect(audioDest);
+  { // tape hiss and capstan motor hum, mixed in very low (recording only, not to the speaker)
+    const nb = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate), nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const hiss = actx.createBufferSource(); hiss.buffer = nb; hiss.loop = true;
+    const hf = actx.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = 6000; hf.Q.value = 0.5;
+    const hg = actx.createGain(); hg.gain.value = 0.004;
+    hiss.connect(hf); hf.connect(hg); hg.connect(audioDest); hiss.start();
+    const hum = actx.createOscillator(); hum.frequency.value = 30;
+    const hm = actx.createGain(); hm.gain.value = 0.0025;
+    hum.connect(hm); hm.connect(audioDest); hum.start();
+  }
   const split = actx.createChannelSplitter(2); audioIn.connect(split);
   analysers = [0, 1].map(i => { const an = actx.createAnalyser(); an.fftSize = 1024; split.connect(an, i); return an; });
   micGain = actx.createGain(); micGain.connect(audioIn);

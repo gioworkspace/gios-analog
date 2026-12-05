@@ -13,7 +13,7 @@ void main(){ uv = p*0.5+0.5; gl_Position = vec4(p,0.0,1.0); }`;
 const PASS_A = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
-uniform sampler2D uSrc, uSmearTex, uPrevScene;
+uniform sampler2D uSrc, uSmearTex, uPrevScene, uAE;
 uniform vec4 uCrop;
 uniform float uLod;
 uniform vec2 uScene;
@@ -96,12 +96,12 @@ vec3 vhsA(vec2 u){
     cs += toYUV(sampleCA(uc, uLod+2.6)).yz;
   }
   cs /= 7.0;
-  vec3 col = toRGB(vec3(Y, cs*vec2(0.82,1.08)));        // weak blues, hot reds
+  vec3 col = toRGB(vec3(Y, cs*vec2(0.82,1.08)*1.3));        // weak blues, hot reds
   vec3 b1 = S(u, uLod+3.0), b2 = S(u, uLod+5.0);
   col += (max(b1-0.65,0.0)*1.5 + max(b2-0.6,0.0)*1.3)*uBloom;
   col *= uWB * vec3(1.04,1.0,0.93);
   col *= 1.0 + uGainN*0.45;
-  float y2 = lum(col); col = y2 + (col-y2)*0.92;
+  float y2 = lum(col); col = y2 + (col-y2)*1.12;
   col = max(col,0.0);
   col = col*0.88 + 0.065;                               // milky lifted blacks, low contrast
   vec3 k = vec3(0.78);
@@ -109,7 +109,8 @@ vec3 vhsA(vec2 u){
   return min(col, vec3(0.97));
 }
 void main(){
-  if (uVHS > 0.5) { o = vec4(trail(nightVision(lowLight(vhsA(uv)), uv)), 1.0); return; }
+  float aeGain = textureLod(uAE, vec2(0.5), 0.0).b * 2.0;
+  if (uVHS > 0.5) { o = vec4(trail(nightVision(lowLight(vhsA(uv)*aeGain), uv)), 1.0); return; }
   vec2 u = uv;
   float px = 1.0/uScene.x;
   vec3 c  = sampleCA(u, uLod+1.35);                     // CCD/lens softness at SD
@@ -117,8 +118,9 @@ void main(){
   vec3 sh = c + clamp((c-bl)*uSharp*1.9, -0.25, 0.25);   // camcorder detail circuit: bright outlines   // detail/edge enhancement halos
   float Y = lum(sh);
   // DV NTSC 4:1:1: chroma at 1/4 horizontal resolution, slightly late (shifted right)
-  vec2 uc = vec2((floor(u.x*uScene.x*0.25)+0.5)*4.0*px - 1.5*px, u.y);
-  vec3 yuv = toYUV(sampleCA(uc, uLod+1.4));
+  vec2 uc = vec2((floor(u.x*uScene.x*0.25)+0.5)*4.0*px - 3.0*px, u.y);
+  vec3 yuv = toYUV(sampleCA(uc, uLod+2.3));
+  yuv.yz *= 1.3;   // older CCDs: dense, saturated colour that bleeds
   yuv.x = Y;
   vec3 col = toRGB(yuv);
   // bloom around highlights
@@ -130,7 +132,7 @@ void main(){
   col *= 1.0 + uGainN*0.45;
   mat3 M = mat3(1.10,-0.04,-0.02,  -0.07,1.06,-0.10,  -0.03,-0.02,1.12);
   col = M*col;
-  float y2 = lum(col); col = y2 + (col-y2)*1.02;
+  float y2 = lum(col); col = y2 + (col-y2)*1.12;
   col = max(col, 0.0);
   // A 1/4" CCD holds ~6 stops, not an iPhone's HDR: undo the flat HDR look,
   // crush shadows and push brights toward clipping.
@@ -141,7 +143,7 @@ void main(){
   vec3 k = vec3(0.80);                         // per-channel knee, then hard clip:
   col = mix(col, k + (col-k)*0.42, step(k,col)); // skies clip cyan, skin clips yellow
   col = min(col, vec3(0.985));
-  o = vec4(trail(nightVision(lowLight(col), u)),1.0);
+  o = vec4(trail(nightVision(lowLight(col*aeGain), u)),1.0);
 }`;
 
 const PASS_SMEAR = `#version 300 es
@@ -262,4 +264,28 @@ void main(){
   vec2 d2 = uv-0.5;
   c *= 1.0 - uVig*0.7*dot(d2,d2);
   o = vec4(clamp(c,0.0,1.0),1.0);
+}`;
+
+
+// Slow auto exposure. The iPhone corrects exposure almost instantly; a camcorder
+// lags. When the picture suddenly gets brighter or darker than its recent average,
+// hold that change and let it fade out over about a second, instead of snapping back.
+// State (1x1): r = slow average luma, g = held deviation (0.5 = none), b = gain/2.
+const PASS_AE = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D uSrc, uState;
+uniform float uDt, uFirst;
+void main(){
+  float A = max(dot(textureLod(uSrc, vec2(0.5), 12.0).rgb, vec3(0.299,0.587,0.114)), 0.02);
+  vec4 st = textureLod(uState, vec2(0.5), 0.0);
+  float Aref = uFirst > 0.5 ? A : max(st.r, 0.02);
+  float Dh = uFirst > 0.5 ? 0.0 : (st.g - 0.5)*2.0;
+  float dev = clamp(A/Aref - 1.0, -0.6, 0.9);
+  bool grow = abs(dev) > abs(Dh) && sign(dev) == sign(Dh) || abs(Dh) < 0.02;
+  Dh = grow ? dev : mix(Dh, dev, 1.0 - exp(-uDt/0.9));
+  Aref = mix(Aref, A, 1.0 - exp(-uDt/1.6));
+  float g = (1.0 + Dh)/(1.0 + dev);
+  g = clamp(pow(g, 0.6), 0.75, 1.35);          // gentle: never more than about half a stop
+  o = vec4(Aref, clamp(Dh*0.5 + 0.5, 0.0, 1.0), g*0.5, 1.0);
 }`;
