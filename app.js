@@ -1,0 +1,678 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+// ---------- settings ----------
+const LOOK = { trail: 0.7, cast: 0.5, shake: 0.6, ca: 0.8, smear: 0.8, sharp: 0.5, bloom: 0.8, noise: 0.7, comp: 0.4, vig: 0.4 };
+const DEFAULTS = Object.assign({ cam: 'gl2', gain: 0, wb: 'auto', mode: '60i', aspect: '4:3', size: 'sd', stamp: false }, LOOK);
+let S = Object.assign({}, DEFAULTS);
+try { Object.assign(S, JSON.parse(localStorage.getItem('dv3ccd-settings-v4') || '{}')); } catch (e) {}
+const saveSettings = () => localStorage.setItem('dv3ccd-settings-v4', JSON.stringify(S));
+const WB = { auto: [1, 1, 1], daylight: [1.09, 1.0, 0.86], indoor: [0.86, 0.98, 1.14] };
+let zoom = 1, zoomTarget = 1;
+const ZMAX = 4;
+
+// ---------- WebGL ----------
+const glCanvas = $('#vfcanvas');
+const gl = glCanvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+const out = glCanvas;
+const PASS_STAMP = `#version 300 es
+precision mediump float;
+in vec2 uv; out vec4 o; uniform sampler2D uStamp;
+void main(){ o = textureLod(uStamp, uv, 0.0); }`;
+
+function program(fs) {
+  const mk = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+let PA, PB, PS, PO, stampTex, stampCv, stampCtx, stampKey = '', smearTex, smearFb, smearW = 0, srcTex, targets = [], tW = 0, tH = 0, frameNo = 0, firstFrame = true;
+function initGL() {
+  if (!gl) throw new Error('WebGL2 is not available on this browser.');
+  PA = program(PASS_A); PB = program(PASS_B); PS = program(PASS_SMEAR); PO = program(PASS_STAMP);
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  srcTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  texParams(); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+}
+function texParams() {
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+function ensureTargets(w, h) {
+  if (w === tW && h === tH) return;
+  targets.forEach(t => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); });
+  targets = [0, 1].map(() => {
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); texParams();
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fb };
+  });
+  if (smearTex) { gl.deleteTexture(smearTex); gl.deleteFramebuffer(smearFb); }
+  smearTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, smearTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, 1);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  smearFb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, smearFb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, smearTex, 0);
+  tW = w; tH = h; firstFrame = true;
+}
+
+let srcMirror = false, stampDate = null, lockedPortrait = null;
+const stage = document.createElement('canvas');
+const sctx = stage.getContext('2d', { alpha: false });
+function render(video) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  // Frame follows how the phone is held: sideways = 4:3 landscape, upright = 3:4 portrait.
+  // While recording, the orientation is locked so the file keeps one shape.
+  const portrait = (rec || convRec) && lockedPortrait !== null ? lockedPortrait : (video === camVideo ? phonePortrait() : vh > vw);
+  if (!(rec || convRec)) lockedPortrait = portrait;
+  const longSide = (S.aspect === '16:9' && S.cam !== 'vhs') ? 856 : 640;
+  const sceneW = portrait ? 480 : longSide, sceneH = portrait ? longSide : 480, k = S.size === 'hd' ? 2 : 1;
+  ensureTargets(sceneW, sceneH);
+  if (glCanvas.width !== sceneW * k || glCanvas.height !== sceneH * k) {
+    glCanvas.width = out.width = sceneW * k; glCanvas.height = out.height = sceneH * k; fitVF();
+  }
+  zoom = zoomTarget;
+  syncZoomUI();
+  // crop source to 4:3 (or 16:9), then digital zoom
+  const A = sceneW / sceneH, Sa = vw / vh;
+  let sx = 1, sy = 1; if (Sa > A) sx = A / Sa; else sy = Sa / A;
+  sx /= zoom; sy /= zoom;
+  // Draw the cropped frame into a 2x-SD canvas first. Safari decodes iPhone
+  // video (4K, HDR, rotated) reliably this way; uploading the raw video
+  // straight into WebGL gave a blurred mess on iPhone.
+  const stW = sceneW, stH = sceneH;
+  if (stage.width !== stW || stage.height !== stH) { stage.width = stW; stage.height = stH; }
+  const cw = vw * sx, ch = vh * sy;
+  sctx.setTransform(srcMirror ? -1 : 1, 0, 0, 1, srcMirror ? stW : 0, 0);
+  // Handheld shake: iPhone stabilisation removes it, camcorders had little or none.
+  const sh = +S.shake;
+  if (sh > 0) {
+    const t = performance.now() / 1000;
+    const n = (f, p) => Math.sin(t * f + p) * 0.5 + Math.sin(t * f * 2.31 + p * 1.7) * 0.3 + Math.sin(t * f * 5.17 + p * 0.4) * 0.2;
+    const m = 1 + 0.045 * sh;                                   // zoom in a bit to hide edges
+    sctx.translate(stW / 2 + n(0.9, 1) * stW * 0.016 * sh, stH / 2 + n(1.1, 4) * stH * 0.016 * sh);
+    sctx.rotate(n(0.7, 2) * 0.006 * sh);
+    sctx.scale(m, m);
+    sctx.translate(-stW / 2, -stH / 2);
+  }
+  sctx.imageSmoothingEnabled = true; sctx.imageSmoothingQuality = 'low';
+  sctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, stW, stH);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, stage);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  const crop = [0, 0, 1, 1];
+  const lod = 0;
+  const gainN = S.night ? Math.max(S.gain / 18, 0.8) : S.gain / 18;
+
+  const cur = targets[frameNo & 1], prev = targets[(frameNo + 1) & 1];
+  // smear pass: one row, one value per column
+  gl.bindFramebuffer(gl.FRAMEBUFFER, smearFb); gl.viewport(0, 0, sceneW, 1);
+  gl.useProgram(PS.p);
+  gl.uniform1i(PS.u.uSrc, 0); gl.uniform4fv(PS.u.uCrop, crop); gl.uniform1f(PS.u.uLod, lod); gl.uniform1f(PS.u.uSmear, +S.smear); gl.uniform1f(PS.u.uPx, 12 / sceneW);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, smearTex); gl.activeTexture(gl.TEXTURE0);
+  // pass A
+  gl.bindFramebuffer(gl.FRAMEBUFFER, cur.fb); gl.viewport(0, 0, sceneW, sceneH);
+  gl.useProgram(PA.p); const a = PA.u;
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, prev.tex); gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(a.uSrc, 0); gl.uniform1i(a.uSmearTex, 1); gl.uniform1i(a.uPrevScene, 2);
+  gl.uniform1f(a.uTrail, +S.trail); gl.uniform1f(a.uCast, +S.cast); gl.uniform1f(a.uFirst, firstFrame ? 1 : 0); gl.uniform1f(a.uNight, S.night ? 1 : 0); gl.uniform4fv(a.uCrop, crop); gl.uniform1f(a.uLod, lod);
+  gl.uniform2f(a.uScene, sceneW, sceneH); gl.uniform1f(a.uCA, +S.ca); gl.uniform1f(a.uSharp, +S.sharp);
+  gl.uniform1f(a.uBloom, +S.bloom); gl.uniform1f(a.uGainN, gainN);
+  gl.uniform3fv(a.uWB, WB[S.wb] || WB.auto); gl.uniform1f(a.uVHS, S.cam === 'vhs' ? 1 : 0); gl.uniform1f(a.uTime, (performance.now() / 1000) % 1000);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindTexture(gl.TEXTURE_2D, cur.tex); gl.generateMipmap(gl.TEXTURE_2D);
+  // pass B
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  gl.useProgram(PB.p); const b = PB.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cur.tex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, firstFrame ? cur.tex : prev.tex);
+  gl.uniform1i(b.uCur, 0); gl.uniform1i(b.uPrev, 1);
+  gl.uniform2f(b.uScene, sceneW, sceneH); gl.uniform1f(b.uInterlace, S.mode === '60i' ? 1 : 0);
+  gl.uniform1f(b.uComp, +S.comp); gl.uniform1f(b.uNoise, +S.noise); gl.uniform1f(b.uGainN, gainN);
+  gl.uniform1f(b.uFrame, frameNo % 997); gl.uniform1f(b.uVig, +S.vig + (S.night ? 0.9 : 0)); gl.uniform1f(b.uVHS, S.cam === 'vhs' ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
+  frameNo++; firstFrame = false;
+  // composite (+ optional date stamp) onto the canvas that is shown and recorded
+  if (S.stamp) drawStamp(stampDate || new Date());
+}
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+function drawStamp(d) {
+  const W = out.width, H = out.height;
+  const key = `${W}x${H} ${d.getFullYear()} ${d.getMonth()} ${d.getDate()} ${d.getHours()}:${d.getMinutes()}:${d.getSeconds()}`;
+  if (key !== stampKey) {
+    stampKey = key;
+    if (!stampCv) { stampCv = document.createElement('canvas'); stampCtx = stampCv.getContext('2d'); stampTex = gl.createTexture(); }
+    if (stampCv.width !== W || stampCv.height !== H) { stampCv.width = W; stampCv.height = H; }
+    stampCtx.clearRect(0, 0, W, H);
+    paintStamp(stampCtx, d, W, H);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, stampTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, stampCv);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  gl.useProgram(PO.p);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, stampTex); gl.uniform1i(PO.u.uStamp, 3);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
+}
+function paintStamp(octx, d, W, H) {
+  const fs = Math.round(H * 0.052);
+  let h = d.getHours(); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12;
+  const p2 = n => String(n).padStart(2, '0');
+  const l1 = `${ap} ${h}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+  const l2 = `${MON[d.getMonth()]}. ${String(d.getDate()).padStart(2, ' ')} ${d.getFullYear()}`;
+  octx.font = `400 ${fs}px "Y2K Mono", monospace`;
+  octx.textAlign = 'right'; octx.textBaseline = 'alphabetic';
+  const x = W - W * 0.07, y2 = H - H * 0.08, y1 = y2 - fs * 1.25;
+  for (const [t, y] of [[l1, y1], [l2, y2]]) {
+    octx.fillStyle = 'rgba(0,0,0,.75)'; octx.fillText(t, x + fs * 0.07, y + fs * 0.07);
+    octx.fillStyle = '#f2f2f2'; octx.fillText(t, x, y);
+  }
+}
+
+// ---------- render loop bound to the current video source ----------
+let loopToken = 0, activeVideo = null;
+function setSource(v, mirror) {
+  activeVideo = v; srcMirror = mirror; firstFrame = true;
+  const t = ++loopToken;
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+    const step = () => { if (t !== loopToken) return; try { render(v); } catch (e) { showErr(e); } v.requestVideoFrameCallback(step); };
+    v.requestVideoFrameCallback(step);
+  } else {
+    let last = 0;
+    const step = ts => { if (t !== loopToken) return; if (ts - last > 31) { last = ts; render(v); } requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+}
+
+// ---------- audio: camcorder mic colouring ----------
+let actx, audioIn, audioDest, micGain, fileGain, micStream, analysers;
+function initAudio() {
+  if (actx) { actx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  actx = new AC();
+  audioIn = actx.createGain();
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 13500;
+  const mid = actx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 2500; mid.gain.value = 2; mid.Q.value = 0.8;
+  const comp = actx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
+  audioDest = actx.createMediaStreamDestination();
+  audioIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(comp); comp.connect(audioDest);
+  const split = actx.createChannelSplitter(2); audioIn.connect(split);
+  analysers = [0, 1].map(i => { const an = actx.createAnalyser(); an.fftSize = 1024; split.connect(an, i); return an; });
+  micGain = actx.createGain(); micGain.connect(audioIn);
+  fileGain = actx.createGain(); fileGain.gain.value = 0; fileGain.connect(audioIn);
+}
+async function startMic() {
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    actx.createMediaStreamSource(micStream).connect(micGain);
+  } catch (e) { console.warn('mic', e); }
+}
+
+// ---------- camera ----------
+const camVideo = $('#cam');
+let camStream, lenses = [], lensIdx = 0, facing = 'environment';
+async function startCamera() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  const lens = lenses[lensIdx];
+  const v = { width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: S.mode === '60i' ? 60 : 30 } };
+  if (lens) v.deviceId = { exact: lens.deviceId }; else v.facingMode = facing;
+  camStream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+  camVideo.srcObject = camStream; await camVideo.play();
+  const isFront = lens ? /front/i.test(lens.label) : facing === 'user';
+  if (!converting) setSource(camVideo, isFront);
+  $('#lens').textContent = lens ? lensName(lens.label) : (isFront ? 'FRONT' : 'BACK');
+}
+function lensName(l) {
+  if (/ultra/i.test(l)) return '0.5×';
+  if (/tele/i.test(l)) return '5×';
+  if (/front/i.test(l)) return 'SELFIE';
+  return '1×';
+}
+async function findLenses() {
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const real = devs.filter(d => d.label && !/dual|triple|desk view/i.test(d.label));
+  const order = l => /ultra/i.test(l) ? 0 : /tele/i.test(l) ? 2 : /front/i.test(l) ? 3 : 1;
+  lenses = real.sort((a, b) => order(a.label) - order(b.label));
+  const wide = lenses.findIndex(d => order(d.label) === 1);
+  lensIdx = wide >= 0 ? wide : 0;
+}
+
+// ---------- recording ----------
+const MIME = ['video/mp4;codecs=avc1.4d002a,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+const pickMime = () => (window.MediaRecorder && MIME.find(m => MediaRecorder.isTypeSupported(m))) || '';
+let rec = null, recStart = 0, recTimer = null, wakeLock = null;
+function startRecorder(onDone) {
+  const vs = out.captureStream(S.mode === '60i' ? 60 : 30);
+  const tracks = [...vs.getVideoTracks()];
+  if (audioDest) tracks.push(...audioDest.stream.getAudioTracks());
+  const mimeType = pickMime();
+  const r = new MediaRecorder(new MediaStream(tracks), {
+    mimeType, videoBitsPerSecond: S.size === 'hd' ? 20e6 : 12e6, audioBitsPerSecond: 192000,
+  });
+  const chunks = [];
+  r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  r.onstop = () => { vs.getTracks().forEach(t => t.stop()); onDone(new Blob(chunks, { type: (r.mimeType || mimeType || 'video/mp4').split(';')[0] })); };
+  r.start(1000);
+  return r;
+}
+function noCamNote() {
+  const s = $('#status'); s.textContent = 'NO CAMERA'; clearTimeout(noCamNote.t);
+  noCamNote.t = setTimeout(() => { if (!rec) s.textContent = 'NO CAMERA – TAP IMPORT'; }, 1500);
+}
+async function toggleRec() {
+  if (converting) return;
+  if (!camStream) { noCamNote(); return; }
+  initAudio();
+  if (rec) { rec.stop(); return; }
+  try {
+    rec = startRecorder(async blob => {
+      rec = null; clearInterval(recTimer); setRecUI(false); releaseWake();
+      await addClip(blob, clipName());
+    });
+  } catch (e) { showErr(e); return; }
+  recStart = Date.now(); setRecUI(true);
+  recTimer = setInterval(updCounter, 250); updCounter();
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+}
+const releaseWake = () => { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; };
+function setRecUI(on) {
+  document.body.classList.toggle('recording', on);
+  $('#status').textContent = on ? '● REC' : 'STBY';
+  if (!on) $('#counter').textContent = '0:00:00';
+}
+function updCounter() {
+  const s = Math.floor((Date.now() - recStart) / 1000);
+  $('#counter').textContent = `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+function clipName(base) {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  return (base ? base.replace(/\.[^.]+$/, '') + '_DV_' : 'DV_') + stamp;
+}
+
+// ---------- clip storage (IndexedDB, so clips survive until you save them) ----------
+let dbp;
+const db = () => dbp || (dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('dv3ccd', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id', autoIncrement: true });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+}));
+const tx = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('clips', mode); const q = fn(t.objectStore('clips')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+async function addClip(blob, name) {
+  const ext = blob.type.includes('webm') ? 'webm' : 'mp4';
+  try { await tx('readwrite', s => s.add({ name: `${name}.${ext}`, blob, type: blob.type, created: Date.now() })); }
+  catch (e) { showErr(e); }
+  await refreshClips(); openClips();
+}
+async function refreshClips() {
+  let clips = [];
+  try { clips = await tx('readonly', s => s.getAll()) || []; } catch (e) {}
+  $('#clipsbtn').textContent = `CLIPS${clips.length ? ' ' + clips.length : ''}`;
+  const list = $('#cliplist'); list.querySelectorAll('video').forEach(v => URL.revokeObjectURL(v.src)); list.innerHTML = '';
+  if (!clips.length) list.innerHTML = '<p class="muted">No clips yet. Press the red button to record, or Import a video from Photos.</p>';
+  clips.reverse().forEach(c => {
+    const el = document.createElement('div'); el.className = 'clip';
+    const url = URL.createObjectURL(c.blob);
+    el.innerHTML = `<video controls playsinline preload="auto"></video>
+      <div class="cliprow"><span>${c.name}<br><small>${(c.blob.size / 1e6).toFixed(1)} MB</small></span>
+      <button class="save">Save to Photos</button><button class="del">Delete</button></div>`;
+    const v = el.querySelector('video'); v.src = url; v.load();
+    el.querySelector('.save').onclick = () => saveClip(c);
+    const del = el.querySelector('.del');
+    del.onclick = async () => {
+      // two taps instead of confirm(), which some viewers block
+      if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Tap again'; setTimeout(() => { delete del.dataset.armed; del.textContent = 'Delete'; }, 3000); return; }
+      await tx('readwrite', s => s.delete(c.id)); refreshClips();
+    };
+    list.appendChild(el);
+  });
+}
+let claudeDl;
+if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { claudeDl = d; }).catch(() => {});
+async function saveClip(c) {
+  if (claudeDl) {
+    try { await claudeDl.save({ filename: c.name, data: c.blob }); } catch (e) { if (e.code !== 'declined') showErr(new Error('Could not save: ' + (e.message || e.code))); }
+    return;
+  }
+  const file = new File([c.blob], c.name, { type: c.type || 'video/mp4' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') showErr(e); }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = c.name; a.click();
+    showErr(new Error('If nothing happened, saving is blocked on this preview page. It works in the installed app.'));
+  }
+}
+
+// ---------- convert a clip from Photos ----------
+const fileVideo = $('#filevid');
+let converting = false, fileSrcNode = null, pendingFile = null, convRec = null;
+$('#fileinput').onchange = e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  pendingFile = f;
+  $('#convname').textContent = f.name;
+  $('#convprog').style.width = '0%';
+  $('#convgo').hidden = false; $('#convcancel').textContent = 'Cancel';
+  $('#convnote').textContent = 'Conversion runs in real time: a 1 minute clip takes about 1 minute. Keep the app open.';
+  show('#convert');
+};
+$('#convgo').onclick = async () => {
+  if (!pendingFile) return;
+  initAudio();
+  $('#convgo').hidden = true;
+  const f = pendingFile;
+  fileVideo.src = URL.createObjectURL(f);
+  fileVideo.muted = false;
+  try {
+    await new Promise((res, rej) => { fileVideo.onloadedmetadata = res; fileVideo.onerror = () => rej(new Error('Could not open that video.')); });
+  } catch (e) { showErr(e); hide('#convert'); return; }
+  if (actx && !fileSrcNode) { fileSrcNode = actx.createMediaElementSource(fileVideo); fileSrcNode.connect(fileGain); }
+  if (micGain) { micGain.gain.value = 0; fileGain.gain.value = 1; }
+  converting = true; stampDate = new Date(f.lastModified || Date.now());
+  // size the output to the clip's orientation before recording starts
+  lockedPortrait = fileVideo.videoHeight > fileVideo.videoWidth;
+  { const ls = (S.aspect === '16:9' && S.cam !== 'vhs') ? 856 : 640, k = S.size === 'hd' ? 2 : 1;
+    out.width = glCanvas.width = (lockedPortrait ? 480 : ls) * k; out.height = glCanvas.height = (lockedPortrait ? ls : 480) * k; fitVF(); }
+  fileVideo.currentTime = 0;
+  setSource(fileVideo, false);
+  convRec = startRecorder(async blob => {
+    const ok = !convRec.cancelled; convRec = null; finishConvert();
+    if (ok) await addClip(blob, clipName(f.name));
+  });
+  fileVideo.ontimeupdate = () => { $('#convprog').style.width = `${(100 * fileVideo.currentTime / (fileVideo.duration || 1)).toFixed(1)}%`; };
+  fileVideo.onended = () => convRec && convRec.state !== 'inactive' && convRec.stop();
+  try { await fileVideo.play(); } catch (e) { showErr(e); }
+};
+$('#convcancel').onclick = () => {
+  if (convRec) { convRec.cancelled = true; fileVideo.pause(); convRec.stop(); } else hide('#convert');
+};
+function finishConvert() {
+  converting = false; stampDate = null; fileVideo.pause();
+  URL.revokeObjectURL(fileVideo.src);
+  if (micGain) { micGain.gain.value = 1; fileGain.gain.value = 0; }
+  hide('#convert');
+  if (!camStream) { loopToken++; return; }
+  const lens = lenses[lensIdx];
+  setSource(camVideo, lens ? /front/i.test(lens.label) : facing === 'user');
+}
+
+// ---------- UI ----------
+const show = s => $(s).classList.add('open');
+const hide = s => $(s).classList.remove('open');
+function openClips() { show('#clips'); }
+function showErr(e) { console.error(e); const el = $('#err'); el.textContent = (e && e.message) || String(e); el.hidden = false; setTimeout(() => el.hidden = true, 6000); }
+
+function phonePortrait() { return innerHeight > innerWidth; }
+// With nothing rendering yet, still shape the empty viewfinder to the phone.
+function idleShape() {
+  if (rec || convRec) return;
+  const p = phonePortrait(), ls = (S.aspect === '16:9' && S.cam !== 'vhs') ? 856 : 640, k = S.size === 'hd' ? 2 : 1;
+  const w = (p ? 480 : ls) * k, h = (p ? ls : 480) * k;
+  if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
+}
+function fitVF() {
+  if (!activeVideo || activeVideo === camVideo && !camStream) idleShape();
+  const wrap = $('#vfwrap'), vf = $('#vf');
+  const ar = (out.width || 640) / (out.height || 480);
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  let w = W, h = W / ar; if (h > H) { h = H; w = H * ar; }
+  vf.style.width = w + 'px'; vf.style.height = h + 'px';
+  document.body.classList.toggle('portrait', innerHeight > innerWidth);
+}
+addEventListener('resize', fitVF);
+
+function updOSD() {
+  $('#osd-mode').textContent = S.mode === '60i' ? '60i' : '30P FRAME';
+  $('#osd-gain').textContent = `${S.gain ? '+' : ''}${S.gain}dB`;
+  $('#osd-wb').textContent = { auto: 'AWB', daylight: '☀', indoor: '💡' }[S.wb];
+  $('#osd-aspect').textContent = S.aspect === '16:9' ? '16:9' : '';
+  $('#osd-zoom').textContent = zoom > 1.01 ? `D.ZOOM ${zoom.toFixed(1)}×` : '';
+}
+function bindSettings() {
+  $$('[data-opt]').forEach(group => {
+    const key = group.dataset.opt;
+    group.querySelectorAll('button').forEach(btn => {
+      btn.onclick = () => {
+        let v = btn.dataset.v; if (key === 'gain') v = +v; if (key === 'stamp') v = v === '1';
+        S[key] = v; saveSettings(); syncSettings();
+      };
+    });
+  });
+  $$('input[type=range][data-k]').forEach(r => {
+    r.oninput = () => { S[r.dataset.k] = +r.value; saveSettings(); };
+  });
+  $('#resetlook').onclick = () => { Object.assign(S, LOOK); saveSettings(); syncSettings(); };
+  syncSettings();
+}
+function syncSettings() {
+  $$('[data-opt]').forEach(group => {
+    const key = group.dataset.opt;
+    group.querySelectorAll('button').forEach(btn => {
+      let v = btn.dataset.v; if (key === 'gain') v = +v; if (key === 'stamp') v = v === '1';
+      btn.classList.toggle('on', S[key] === v);
+    });
+  });
+  $$('input[type=range][data-k]').forEach(r => { r.value = S[r.dataset.k]; });
+  updOSD();
+}
+
+// pinch to digital zoom on the viewfinder, double tap to reset
+(() => {
+  const vf = $('#vf'); let d0 = 0, z0 = 1, lastTap = 0;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  vf.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) { d0 = dist(e.touches); z0 = zoomTarget; }
+    else if (e.touches.length === 1) { const now = Date.now(); if (now - lastTap < 300) { zoomTarget = 1; } lastTap = now; }
+  }, { passive: true });
+  vf.addEventListener('touchmove', e => {
+    if (e.touches.length === 2 && d0) { zoomTarget = Math.min(ZMAX, Math.max(1, z0 * dist(e.touches) / d0)); e.preventDefault(); }
+  }, { passive: false });
+  vf.addEventListener('touchend', () => { d0 = 0; });
+})();
+
+$('#recbtn').onclick = toggleRec;
+$('#lens').onclick = async () => {
+  if (rec || converting) return;
+  if (!camStream) { noCamNote(); return; }
+  if (lenses.length) lensIdx = (lensIdx + 1) % lenses.length; else facing = facing === 'user' ? 'environment' : 'user';
+  zoom = zoomTarget = 1; updOSD();
+  try { await startCamera(); } catch (e) { if (e && e.name !== 'NotAllowedError') showErr(e); }
+};
+$('#setbtn').onclick = () => show('#settings');
+
+// W–T zoom rocker, like a camcorder: push it and the zoom motor runs at a
+// steady speed (further = faster), let go and it springs back and stops.
+// Portrait: horizontal, push right = zoom in. Landscape: vertical, push up = zoom in.
+const zEl = $('#zoomctl');
+let rocker = 0, rockerSince = 0;
+function syncZoomUI() {
+  zEl.style.setProperty('--r', rocker.toFixed(3));
+  $('#osd-zoom').textContent = zoomTarget > 1.01 ? `D.ZOOM ${zoomTarget.toFixed(1)}×` : '';
+}
+(() => {
+  let drag = null;
+  zEl.addEventListener('pointerdown', e => {
+    const r = zEl.getBoundingClientRect(), vert = r.height > r.width;
+    drag = { vert, half: ((vert ? r.height : r.width) - 36) / 2, x: e.clientX, y: e.clientY };
+    rockerSince = performance.now();
+    zEl.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  zEl.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const d = drag.vert ? (drag.y - e.clientY) : (e.clientX - drag.x);
+    rocker = Math.max(-1, Math.min(1, d / drag.half));
+    syncZoomUI();
+  });
+  const up = () => { drag = null; rocker = 0; syncZoomUI(); };
+  zEl.addEventListener('pointerup', up); zEl.addEventListener('pointercancel', up);
+  // zoom motor: ~15 steps a second, short spin-up delay, constant speed
+  let last = performance.now();
+  setInterval(() => {
+    const now = performance.now(), dt = (now - last) / 1000; last = now;
+    if (!rocker || now - rockerSince < 120) return;
+    const speed = Math.sign(rocker) * (0.22 + 0.65 * Math.abs(rocker) ** 1.6);   // log-zoom per second
+    zoomTarget = Math.min(ZMAX, Math.max(1, zoomTarget * Math.exp(speed * dt)));
+    syncZoomUI();
+  }, 66);
+})();
+$('#clipsbtn').onclick = () => { refreshClips(); openClips(); };
+$('#importbtn').onclick = () => { if (!rec) $('#fileinput').click(); };
+$$('[data-close]').forEach(b => b.onclick = () => hide(b.dataset.close));
+
+// Power is a slide switch: drag the knob from OFF to CAMERA. Letting go
+// short of the end snaps it back.
+(() => {
+  const sw = $('#pswitch'), knob = sw.querySelector('.knob'), MIN = 3, MAX = 65;
+  let startX = 0, startLeft = MIN, dragging = false;
+  knob.addEventListener('pointerdown', e => {
+    if (document.body.classList.contains('booting')) return;
+    dragging = true; startX = e.clientX; startLeft = MIN;
+    knob.style.transition = 'none'; knob.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  knob.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    knob.style.left = Math.max(MIN, Math.min(MAX, startLeft + e.clientX - startX)) + 'px';
+  });
+  const end = e => {
+    if (!dragging) return;
+    dragging = false; knob.style.transition = '';
+    const x = parseFloat(knob.style.left) || MIN;
+    if (x >= MAX - 8) { knob.style.left = ''; powerOn(); }
+    else knob.style.left = '';
+  };
+  knob.addEventListener('pointerup', end);
+  knob.addEventListener('pointercancel', end);
+})();
+async function powerOn() {
+  if (document.body.classList.contains('booting')) return;
+  $('#powermsg').textContent = '';
+  initAudio();
+  document.body.classList.add('booting');
+  bootSound();
+  const bootDone = new Promise(r => setTimeout(r, 1200));
+  // Start the camera while the logo shows; don't make the boot wait for it.
+  const init = (async () => {
+    try {
+      initGL();
+      await startCamera();
+      await findLenses();
+      if (lenses.length) await startCamera();
+      await startMic();
+      return null;
+    } catch (e) {
+      if (!PA || camStream) {
+        return (e && e.name === 'NotAllowedError')
+          ? 'Camera access was blocked. Open iPhone Settings › Safari › Camera (and Microphone) and set them to Allow, then slide again.'
+          : 'Could not start: ' + ((e && e.message) || e);
+      }
+      // No camera here (e.g. a preview page): still allow trying the look on a video.
+      $('#status').textContent = 'NO CAMERA – TAP IMPORT';
+      return null;
+    }
+  })();
+  await bootDone;
+  document.body.classList.remove('booting');
+  $('#power').classList.add('off'); fitVF();
+  const failMsg = await init;
+  if (failMsg) { $('#power').classList.remove('off'); $('#powermsg').textContent = failMsg; }
+};
+
+// ---------- boot sound: relay click, tape motor spin-up, two beeps, soft chime ----------
+function bootSound() {
+  if (!actx) return;
+  actx.resume();
+  const t0 = actx.currentTime + 0.05, out = actx.createGain();
+  out.gain.value = 0.9; out.connect(actx.destination);
+  const noise = len => { const b = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = actx.createBufferSource(); s.buffer = b; return s; };
+  // relay click
+  const c = noise(0.03), ch = actx.createBiquadFilter(), cg = actx.createGain();
+  ch.type = 'highpass'; ch.frequency.value = 2500; cg.gain.setValueAtTime(0.5, t0); cg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.03);
+  c.connect(ch); ch.connect(cg); cg.connect(out); c.start(t0);
+  // tape mechanism whirr
+  const m = noise(1.3), mf = actx.createBiquadFilter(), mg = actx.createGain();
+  mf.type = 'bandpass'; mf.Q.value = 3; mf.frequency.setValueAtTime(220, t0 + 0.1); mf.frequency.exponentialRampToValueAtTime(950, t0 + 0.9);
+  mg.gain.setValueAtTime(0.0001, t0 + 0.1); mg.gain.exponentialRampToValueAtTime(0.16, t0 + 0.45); mg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.3);
+  m.connect(mf); mf.connect(mg); mg.connect(out); m.start(t0 + 0.1);
+  const tone = (f, at, dur, vol, type = 'sine') => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(out); o.start(at); o.stop(at + dur + 0.05);
+  };
+  // "bip-beep"
+  tone(2093, t0 + 0.95, 0.07, 0.12, 'square'); tone(2637, t0 + 1.06, 0.12, 0.12, 'square');
+  // soft chime with a little tape wobble
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+    const o = actx.createOscillator(), g = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain();
+    const at = t0 + 1.35 + i * 0.07;
+    o.frequency.value = f; lfo.frequency.value = 5.5; lg.gain.value = f * 0.004; lfo.connect(lg); lg.connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.07, at + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, at + 1.6);
+    o.connect(g); g.connect(out); o.start(at); lfo.start(at); o.stop(at + 1.7); lfo.stop(at + 1.7);
+  });
+}
+
+// ---------- live date/time and audio level meter ----------
+function tickClock() {
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  let h = d.getHours(); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12;
+  $('#osd-date').textContent = `${MON[d.getMonth()]}. ${d.getDate()} ${d.getFullYear()}`;
+  $('#osd-time').textContent = `${h}:${p2(d.getMinutes())}:${p2(d.getSeconds())} ${ap}`;
+}
+setInterval(tickClock, 250); tickClock();
+const SEGS = 12;
+$$('.mseg').forEach(s => { for (let i = 0; i < SEGS; i++) { const e = document.createElement('i'); if (i >= SEGS - 2) e.className = 'hot'; s.appendChild(e); } });
+const meterLv = [0, 0];
+function meterLoop() {
+  if (analysers) {
+    const buf = new Float32Array(analysers[0].fftSize);
+    const lv = analysers.map(an => { an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return Math.sqrt(s / buf.length); });
+    if (lv[1] === 0) lv[1] = lv[0];
+    $$('.mseg').forEach((seg, ch) => {
+      const db = 20 * Math.log10(lv[ch] + 1e-6);
+      const target = Math.max(0, Math.min(SEGS, (db + 50) / 50 * SEGS));
+      meterLv[ch] = target > meterLv[ch] ? target : Math.max(target, meterLv[ch] - 0.35);
+      const n = Math.round(meterLv[ch]);
+      [...seg.children].forEach((e, i) => e.classList.toggle('on', i < n));
+    });
+  }
+  requestAnimationFrame(meterLoop);
+}
+requestAnimationFrame(meterLoop);
+
+// ---------- night vision switch ----------
+function setNight(on) {
+  S.night = on; saveSettings();
+  document.body.classList.toggle('night', on);
+  $('#nightbtn').classList.toggle('on', on);
+  $('#osd-night').textContent = on ? '☾ NIGHT ' : '';
+}
+$('#nightbtn').onclick = () => setNight(!S.night);
+setNight(!!S.night);
+
+if (!navigator.standalone && !matchMedia('(display-mode: standalone)').matches) $('#a2hs').hidden = false;
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+bindSettings(); refreshClips(); fitVF();

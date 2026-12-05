@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gio’s Analog">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Gio’s Analog</title>
+<style>
+  @font-face { font-family: "Y2K Display"; src: url(fonts/orbitron-900.woff2) format("woff2"); font-weight: 900; font-display: block; }
+  @font-face { font-family: "Y2K Wide"; src: url(fonts/michroma.woff2) format("woff2"); font-display: block; }
+  @font-face { font-family: "Y2K Mono"; src: url(fonts/sharetechmono.woff2) format("woff2"); font-display: block; }
+  :root { --osd: #f4f4f4; --accent: #e0322b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  button, input { font-family: inherit; }
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; overflow: hidden;
+    font-family: "Y2K Wide", sans-serif; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #vfwrap { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
+  #vf { position: relative; background: #050505; touch-action: none; }
+  #vfcanvas { width: 100%; height: 100%; display: block; }
+  .osd { position: absolute; color: var(--osd); font: 400 clamp(12px, 2.7vmin, 19px)/1.2 "Y2K Mono", monospace;
+    text-shadow: 1px 1px 0 #000, 0 0 3px #000; letter-spacing: .06em; pointer-events: none; }
+  #osd-tl { top: 6%; left: 5%; } #osd-tr { top: 6%; right: 5%; text-align: right; }
+  #osd-bl { bottom: 6%; left: 5%; } #osd-br { bottom: 6%; right: 5%; text-align: right; }
+  body.recording #status { color: #ff4a3d; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  #bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-areas: "zoom zoom zoom zoom zoom" "imp lens night menu clips" ". . rec . ."; align-items: center; justify-items: center; gap: 12px 6px; padding: 12px 10px 16px; }
+  #importbtn { grid-area: imp; } #lens { grid-area: lens; } #nightbtn { grid-area: night; } #setbtn { grid-area: menu; } #clipsbtn { grid-area: clips; } #recbtn { grid-area: rec; }
+  #bar .btn { min-width: 0; width: 100%; max-width: 92px; padding: 0 4px; }
+  .btn { background: #1c1c1e; color: #eee; border: 1px solid #333; border-radius: 999px; min-width: 58px; height: 44px;
+    font: 400 10px/1 "Y2K Wide", sans-serif; letter-spacing: .06em; padding: 0 12px; }
+  .btn:active { background: #333; }
+  /* REC: small camcorder start/stop key with a red tally light */
+  #recbtn { grid-area: rec; display: inline-flex; align-items: center; justify-content: center; gap: 9px; width: 112px; height: 40px; padding: 0;
+    border-radius: 7px; border: 1px solid #0d0d0d; color: #d8d8d8; font: 400 11px/1 "Y2K Wide", sans-serif; letter-spacing: .18em;
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 3px), linear-gradient(#4a4c51, #2b2d31 60%, #222327);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -2px 2px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.6); }
+  #recbtn:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0,0,0,.6); }
+  #recbtn .tally { width: 8px; height: 8px; border-radius: 50%; background: #4a1411; box-shadow: inset 0 1px 1px rgba(0,0,0,.7); }
+  body.recording #recbtn .tally { background: #ff3b2f; box-shadow: 0 0 8px #ff3b2f; animation: blink 1s steps(2) infinite; }
+  body.recording #recbtn .lbl::after { content: "STOP"; } #recbtn .lbl::after { content: "REC"; }
+  body.recording .hide-rec { opacity: .3; pointer-events: none; }
+  @media (orientation: landscape) {
+    #app { flex-direction: row; }
+    #bar { grid-template-columns: 82px 82px 46px; grid-template-rows: repeat(4, auto); grid-template-areas: "imp lens zoom" "rec rec zoom" "night menu zoom" "clips clips zoom"; align-content: center; gap: 10px 8px; padding: 8px 12px; }
+    #bar .btn { width: 82px; }
+    /* menu: two columns so it fits a short screen */
+    #settings .grp-wrap { columns: 2; column-gap: 32px; }
+    /* converting panel: side panel so the viewfinder stays visible */
+    .sheet#convert { top: 0; left: auto; width: min(360px, 42vw); }
+    .clip video { max-height: 55vh; }
+  }
+  .grp { break-inside: avoid; padding-bottom: 2px; }
+  /* W-T zoom slider */
+  #zoomctl { grid-area: zoom; --r: 0; display: flex; align-items: center; gap: 10px; width: min(78%, 330px); height: 36px; touch-action: none; user-select: none; }
+  #zoomctl .zl { font: 400 11px/1 "Y2K Wide", sans-serif; color: #cfcfcf; width: 12px; text-align: center; }
+  #zoomctl .ztrack { position: relative; flex: 1; height: 12px; border-radius: 6px; background: linear-gradient(#0b0b0c, #1b1c1f);
+    box-shadow: inset 0 2px 4px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.15);
+    background-image: repeating-linear-gradient(90deg, transparent 0 9%, rgba(255,255,255,.18) 9% calc(9% + 1px)), linear-gradient(#0b0b0c, #1b1c1f); }
+  #zoomctl .zknob { position: absolute; top: 50%; left: calc((var(--r) * .5 + .5) * (100% - 30px)); transition: left .12s; width: 30px; height: 22px; margin-top: -11px; border-radius: 4px;
+    background: repeating-linear-gradient(90deg, #f0f0f0 0 2px, #9a9a9a 2px 4px), #ccc; box-shadow: 0 2px 4px rgba(0,0,0,.8), inset 0 1px 0 #fff; }
+  @media (orientation: landscape) {
+    #zoomctl { flex-direction: column-reverse; width: 36px; height: min(78vh, 300px); }
+    #zoomctl .ztrack { width: 12px; height: auto; flex: 1;
+      background-image: repeating-linear-gradient(0deg, transparent 0 9%, rgba(255,255,255,.18) 9% calc(9% + 1px)), linear-gradient(90deg, #0b0b0c, #1b1c1f); }
+    #zoomctl .zknob { top: auto; left: 50%; bottom: calc((var(--r) * .5 + .5) * (100% - 30px)); transition: bottom .12s; width: 22px; height: 30px; margin: 0 0 0 -11px;
+      background: repeating-linear-gradient(0deg, #f0f0f0 0 2px, #9a9a9a 2px 4px), #ccc; }
+  }
+  /* overlay extras */
+  .batt { display: inline-flex; gap: 1px; border: 2px solid var(--osd); padding: 1px; height: .9em; width: 1.9em; vertical-align: -0.12em; position: relative; box-shadow: 1px 1px 0 #000; }
+  .batt::after { content: ""; position: absolute; right: -5px; top: 25%; width: 3px; height: 50%; background: var(--osd); }
+  .batt i { flex: 1; background: var(--osd); }
+  #osd-night { color: #7dff8a; }
+  #meter { margin-bottom: .5em; font-size: .78em; }
+  .mrow { display: flex; align-items: center; gap: .4em; height: 1.05em; }
+  .mrow b, .mscale b { width: 2.6em; font-weight: 600; }
+  .mseg { display: flex; gap: 2px; }
+  .mseg i { width: .52em; height: .62em; border: 1px solid rgba(255,255,255,.7); box-shadow: 1px 1px 0 rgba(0,0,0,.8); }
+  .mseg i.on { background: var(--osd); }
+  .mseg i.hot.on { background: #ff5a4a; border-color: #ff5a4a; }
+  .mscale { display: flex; gap: .4em; font-size: .8em; opacity: .9; }
+  body.night .mseg i.on { background: #7dff8a; }
+  /* bar buttons: glossy blue early-2000s media-player style */
+  #bar .btn { position: relative; overflow: hidden; height: 40px; border-radius: 9px; border: 1px solid #2a5f9e;
+    background: linear-gradient(#e9f5ff 0%, #b9dcfb 48%, #7fb8ec 52%, #a9d3f8 100%);
+    color: #0d3466; text-shadow: 0 1px 0 rgba(255,255,255,.7); font-weight: 400;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -2px 3px rgba(20,70,140,.35), 0 2px 3px rgba(0,0,0,.55); }
+  #bar .btn::before { content: ""; position: absolute; left: 4px; right: 4px; top: 2px; height: 42%; border-radius: 7px 7px 12px 12px;
+    background: linear-gradient(rgba(255,255,255,.95), rgba(255,255,255,.15)); pointer-events: none; }
+  #bar .btn:active { background: linear-gradient(#8fc3f0 0%, #6aa8e2 50%, #4f93d6 52%, #7fb8ec 100%);
+    box-shadow: inset 0 2px 4px rgba(10,40,90,.55), 0 1px 1px rgba(0,0,0,.5); }
+  #bar #nightbtn.on { border-color: #2f7a2c; color: #0f3d10;
+    background: linear-gradient(#efffe9 0%, #bff5b0 48%, #6fd85a 52%, #a6ef95 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -2px 3px rgba(20,100,20,.4), 0 0 8px rgba(110,240,90,.55), 0 2px 3px rgba(0,0,0,.55); }
+  /* power + boot (one screen) */
+  body.booting #a2hs, body.booting #powermsg { opacity: 0; pointer-events: none; }
+  #boot { display: flex; flex-direction: column; align-items: center; }
+  #boot .logo { font: 900 clamp(34px, 9.5vmin, 84px)/1 "Y2K Display", sans-serif; letter-spacing: .02em; color: #e3261c; }
+  #boot .tag { margin-top: 14px; color: #bdbdbd; font: 600 clamp(10px, 2.2vmin, 14px)/1 -apple-system, system-ui, sans-serif; letter-spacing: .45em; }
+  body.booting #boot { animation: logoPulse 1.2s ease-in-out forwards; }
+  @keyframes logoPulse { 0% { opacity: 1; } 15% { opacity: .35; } 35% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+  /* camcorder power slide switch */
+  #pswitch { margin-top: 40px; display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 12px; padding: 14px 18px 12px;
+    border-radius: 12px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 3px), linear-gradient(#55585e, #33353a 55%, #26282c);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.25), inset 0 -2px 3px rgba(0,0,0,.5), 0 6px 18px rgba(0,0,0,.7); touch-action: none; }
+  #pswitch .lbl { font: 400 10px/1 "Y2K Wide", sans-serif; letter-spacing: .12em; color: #e8e8e8; text-shadow: 0 1px 0 rgba(0,0,0,.6); }
+  #pswitch .lbl.on { color: #9fe8a6; }
+  #pswitch .track { position: relative; width: 124px; height: 34px; border-radius: 6px; background: linear-gradient(#0b0b0c, #1b1c1f);
+    box-shadow: inset 0 3px 6px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.18); }
+  #pswitch .knob { cursor: grab; touch-action: none; position: absolute; top: 3px; left: 3px; width: 56px; height: 28px; border-radius: 4px; transition: left .32s cubic-bezier(.5,0,.3,1.3);
+    background: repeating-linear-gradient(90deg, #f0f0f0 0 2px, #9a9a9a 2px 4px), #ccc; box-shadow: 0 2px 4px rgba(0,0,0,.8), inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.35); }
+  #pswitch .knob::after { content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ff6b5c, #b3140b); box-shadow: 0 0 0 2px #333; }
+  body.booting #pswitch .knob, body.on #pswitch .knob { left: 65px; }
+  #pswitch .led { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; font: 400 8px/1 "Y2K Wide", sans-serif; letter-spacing: .2em; color: #aaa; }
+  #pswitch .led b { width: 7px; height: 7px; border-radius: 50%; background: #2a3a2b; box-shadow: inset 0 1px 1px rgba(0,0,0,.8); }
+  body.booting #pswitch .led b { background: #6dff7a; box-shadow: 0 0 8px #6dff7a; }
+  #boot .logo { margin-bottom: 4px; }
+  /* sheets */
+  .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 10; display: none; overflow-y: auto;
+    padding: calc(env(safe-area-inset-top) + 14px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 16px);
+    -webkit-user-select: none; }
+  .sheet.open { display: block; }
+  .sheet h2 { margin: 4px 0 14px; font-size: 20px; display: flex; justify-content: space-between; align-items: center; }
+  .sheet h3 { font-size: 13px; text-transform: uppercase; color: #999; letter-spacing: .08em; margin: 18px 0 8px; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button { flex: 1; min-width: 64px; font-size: 11px !important; letter-spacing: .03em; background: #1c1c1e; color: #ddd; border: 1px solid #333; border-radius: 10px; padding: 10px 6px; font-size: 14px; }
+  .seg button.on { background: #f2f2f2; color: #000; border-color: #f2f2f2; font-weight: 700; }
+  label.sl { display: grid; grid-template-columns: 150px 1fr; align-items: center; margin: 10px 0; font-size: 11px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .muted { color: #999; font-size: 14px; line-height: 1.4; }
+  .clip { margin-bottom: 18px; } .clip video { width: 100%; max-height: 62vh; object-fit: contain; border-radius: 8px; background: #111; }
+  .cliprow { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
+  .cliprow span { flex: 1; word-break: break-all; } .cliprow small { color: #999; }
+  .cliprow button, .big { background: #f2f2f2; color: #000; border: 0; border-radius: 10px; padding: 10px 12px; font-size: 11px; }
+  .cliprow .del { background: #2a2a2a; color: #f66; }
+  .big { width: 100%; padding: 14px; font-size: 12px; margin-top: 12px; }
+  .big.alt { background: #2a2a2a; color: #eee; }
+  #convert { top: auto; background: rgba(0,0,0,.82); padding-top: 12px; overflow: visible; }
+  #convert h2 { font-size: 16px; margin: 0 0 4px; }
+  #progwrap { height: 8px; background: #222; border-radius: 4px; overflow: hidden; margin: 16px 0; }
+  #convprog { height: 100%; width: 0; background: var(--accent); }
+  #power { position: fixed; inset: 0; z-index: 20; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+  #power.off { display: none; }
+  #powermsg { margin-top: 22px; color: #bbb; font-size: 14px; max-width: 320px; line-height: 1.4; min-height: 2em; }
+  #a2hs { margin-top: 26px; color: #888; font-size: 13px; max-width: 320px; line-height: 1.4; }
+  #err { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 100px); z-index: 30; background: #5a1512; color: #fff; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+  video.hidden { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="vfwrap">
+    <div id="vf">
+      <canvas id="vfcanvas" width="640" height="480"></canvas>
+      <div class="osd" id="osd-tl"><span class="batt"><i></i><i></i><i></i></span> <span id="status">STBY</span><br><span id="osd-night"></span><span id="osd-zoom"></span></div>
+      <div class="osd" id="osd-tr">SP <span id="counter">0:00:00</span><br><span id="osd-aspect"></span></div>
+      <div class="osd" id="osd-bl">
+        <div id="meter">
+          <div class="mrow"><b>CH1</b><span class="mseg"></span></div>
+          <div class="mrow"><b>CH2</b><span class="mseg"></span></div>
+          <div class="mscale"><b></b><span>-∞&nbsp;&nbsp;&nbsp;20&nbsp;&nbsp;12&nbsp;&nbsp;&nbsp;0</span></div>
+        </div>
+        <span id="osd-mode"></span> <span id="osd-gain"></span> <span id="osd-wb"></span>
+      </div>
+      <div class="osd" id="osd-br"><span id="osd-date"></span><br><span id="osd-time"></span></div>
+    </div>
+  </div>
+  <div id="bar">
+    <div id="zoomctl" aria-label="Zoom"><span class="zl w">W</span><div class="ztrack"><div class="zknob"></div></div><span class="zl t">T</span></div>
+    <button class="btn hide-rec" id="importbtn">IMPORT</button>
+    <button class="btn hide-rec" id="lens">1×</button>
+    <button id="recbtn" aria-label="Record"><span class="tally"></span><span class="lbl"></span></button>
+    <button class="btn" id="nightbtn">NIGHT</button>
+    <button class="btn hide-rec" id="setbtn">MENU</button>
+    <button class="btn hide-rec" id="clipsbtn">CLIPS</button>
+  </div>
+</div>
+
+<video id="cam" class="hidden" playsinline muted autoplay></video>
+<video id="filevid" class="hidden" playsinline></video>
+<input type="file" id="fileinput" accept="video/*" hidden>
+
+<div class="sheet" id="settings">
+  <h2>Menu <button class="btn" data-close="#settings">DONE</button></h2>
+  <div class="grp-wrap">
+  <div class="grp"><h3>Camera</h3><div class="seg" data-opt="cam"><button data-v="gl2">GL2 · MiniDV</button><button data-v="vhs">CKC021 · VHS-C</button></div></div>
+  <div class="grp"><h3>Gain (more = brighter + noisier, like low light)</h3><div class="seg" data-opt="gain"><button data-v="0">0dB</button><button data-v="6">+6dB</button><button data-v="12">+12dB</button><button data-v="18">+18dB</button></div></div>
+  <div class="grp"><h3>Recording mode</h3><div class="seg" data-opt="mode"><button data-v="60i">60i (smooth video)</button><button data-v="30p">Frame mode 30p</button></div></div>
+  <div class="grp"><h3>White balance</h3><div class="seg" data-opt="wb"><button data-v="auto">Auto</button><button data-v="daylight">☀ Daylight</button><button data-v="indoor">💡 Indoor</button></div></div>
+  <div class="grp"><h3>Aspect</h3><div class="seg" data-opt="aspect"><button data-v="4:3">4:3</button><button data-v="16:9">16:9</button></div></div>
+  <div class="grp"><h3>Output size</h3><div class="seg" data-opt="size"><button data-v="sd">640×480 (true SD)</button><button data-v="hd">2× upscaled</button></div></div>
+  <div class="grp"><h3>Date stamp burned in</h3><div class="seg" data-opt="stamp"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+  <div class="grp"><h3>Look</h3></div>
+  <div class="grp"><label class="sl">Motion trails<input type="range" min="0" max="1.3" step="0.05" data-k="trail"></label></div>
+  <div class="grp"><label class="sl">Low-light green<input type="range" min="0" max="2" step="0.05" data-k="cast"></label></div>
+  <div class="grp"><label class="sl">Handheld shake<input type="range" min="0" max="2" step="0.05" data-k="shake"></label></div>
+  <div class="grp"><label class="sl">Chromatic aberr.<input type="range" min="0" max="2" step="0.05" data-k="ca"></label></div>
+  <div class="grp"><label class="sl">CCD smear<input type="range" min="0" max="2" step="0.05" data-k="smear"></label></div>
+  <div class="grp"><label class="sl">Bloom<input type="range" min="0" max="2" step="0.05" data-k="bloom"></label></div>
+  <div class="grp"><label class="sl">Edge sharpening<input type="range" min="0" max="2" step="0.05" data-k="sharp"></label></div>
+  <div class="grp"><label class="sl">Noise<input type="range" min="0" max="2" step="0.05" data-k="noise"></label></div>
+  <div class="grp"><label class="sl">DV compression / tape wear<input type="range" min="0" max="1" step="0.05" data-k="comp"></label></div>
+  <div class="grp"><label class="sl">Vignette<input type="range" min="0" max="2" step="0.05" data-k="vig"></label></div>
+  </div>
+  <button class="big alt" id="resetlook">Reset look</button>
+  <p class="muted">Pinch the viewfinder for digital zoom, double tap to reset. Everything runs on your phone, no internet needed.</p>
+</div>
+
+<div class="sheet" id="clips">
+  <h2>Clips <button class="btn" data-close="#clips">DONE</button></h2>
+  <p class="muted">Clips stay here until you delete them. Tap "Save to Photos", then choose "Save Video".</p>
+  <div id="cliplist"></div>
+</div>
+
+<div class="sheet" id="convert">
+  <h2>Convert a video</h2>
+  <p id="convname" class="muted"></p>
+  <div id="progwrap"><div id="convprog"></div></div>
+  <p id="convnote" class="muted"></p>
+  <button class="big" id="convgo">Start converting</button>
+  <button class="big alt" id="convcancel">Cancel</button>
+</div>
+
+<div id="power">
+  <div id="boot">
+    <div class="logo">Gio’s Analog</div>
+  </div>
+  <div id="pswitch" role="switch" aria-checked="false" aria-label="Power">
+    <span class="lbl">OFF</span>
+    <div class="track"><div class="knob"></div></div>
+    <span class="lbl on">CAMERA</span>
+    <div class="led"><b></b>POWER</div>
+  </div>
+  <div id="powermsg"></div>
+  <div id="a2hs" hidden>Tip: tap the Share button, then "Add to Home Screen" so this works like an app, even offline.</div>
+</div>
+<div id="err" hidden></div>
+
+<script src="shaders.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
