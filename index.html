@@ -71,7 +71,7 @@
   .lcd { position: relative; flex: 1; min-width: 0; min-height: 0; border-radius: 1rem; overflow: hidden; color: var(--lcdtxt); background: var(--scr);
     font: 400 2rem/1.1 "GA Mono", monospace; text-transform: uppercase; letter-spacing: .03em; display: flex; flex-direction: column;
     text-shadow: 0 0 0.4rem rgba(166,255,122,.22); box-shadow: inset 0 0 3rem rgba(0,0,0,.9), inset 0 0 0 0.1rem #000; }
-  #s-camera .lcd::after { display: none; }
+  #s-camera .lcd::after, #s-playback .lcd::after { display: none; }
   .lcd::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 5;
     background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 40%, rgba(166,255,122,.05), transparent 70%); }
   .lbatt { display: inline-flex; gap: 0.2rem; padding: 0.2rem; width: 3.4rem; height: 1.6rem; border: 0.18rem solid currentColor; border-radius: 0.3rem; position: relative; flex: none; }
@@ -170,7 +170,9 @@
 
   /* camera viewfinder inside the LCD */
   #s-camera .lcd { background: #000; }
-  #vfwrap { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #vfwrap { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #vf { flex: none; }
+  #osdlayer { position: absolute; inset: 0; pointer-events: none; }
   #vf { position: relative; background: #050505; touch-action: none; }
   #vfcanvas { width: 100%; height: 100%; display: block; }
   .osd { position: absolute; color: var(--osd); font: 400 clamp(11px, 2.5vmin, 18px)/1.2 "GL2 OSD", monospace; letter-spacing: .04em; pointer-events: none; text-transform: none;
@@ -178,7 +180,7 @@
   #osd-tl { top: 5%; left: 5%; } #osd-tr { top: 5%; right: 5%; text-align: right; }
   #osd-bl { bottom: 5%; left: 5%; } #osd-br { bottom: 5%; right: 5%; text-align: right; }
   body.recording #status { color: #ff4a3d; animation: blink 1s steps(2) infinite; }
-  body.osdoff #vf .osd { visibility: hidden; }
+  body.osdoff #osdlayer .osd { visibility: hidden; }
   body.stamp #osd-br { visibility: hidden; }
   .batt { display: inline-flex; gap: 1px; border: 2px solid var(--osd); padding: 1px; height: .9em; width: 1.9em; vertical-align: -0.12em; position: relative; box-shadow: 1px 1px 0 #000; }
   .batt::after { content: ""; position: absolute; right: -5px; top: 25%; width: 3px; height: 50%; background: var(--osd); }
@@ -309,66 +311,31 @@
   .navbtn.on { color: var(--rec-soft); background: linear-gradient(#3a1e1e, #2a1616); box-shadow: 0 0 0 0.15rem var(--rec), 0 0 1.2rem rgba(255,59,59,.6), inset 0 0 1rem rgba(255,59,59,.2); text-shadow: 0 0 0.6rem rgba(255,59,59,.8); }
   .navbtn.on svg { filter: drop-shadow(0 0 0.4rem rgba(255,59,59,.8)); }
 
-  /* ===== POWER / BOOT screen ===== */
-  #power { position: fixed; inset: 0; z-index: 20; background: #0b0b0b; display: block; padding: 0; }
-  #power::before { display: none; }
+  /* ===== POWER / BOOT screen: the user's own mockup image, with live parts on top ===== */
+  #power { position: fixed; inset: 0; z-index: 20; background: #040404; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
   #power.off { display: none; }
-  #power .chassis { position: absolute; left: 3.6rem; right: 0; top: max(1rem, calc(var(--sat) - 1.6rem)); bottom: 0; margin: 0; border-radius: 3.6rem 0 0 0; }
-  .grip { position: absolute; left: 0; top: calc(max(1rem, calc(var(--sat) - 1.6rem)) + 2rem); bottom: 0; width: 4.6rem; border-radius: 2rem 0 0 0;
-    background: linear-gradient(90deg, #121212, #2b2b2c 60%, #1b1b1c); box-shadow: inset -0.2rem 0 0.3rem rgba(0,0,0,.6); }
-  .grip::before { content: ""; position: absolute; left: 0.6rem; right: 0.5rem; top: 14rem; height: 33rem; border-radius: 0.6rem; background: linear-gradient(90deg, #3a3a3c, #5a5a5c 50%, #343436);
-    box-shadow: inset 0 0.1rem 0 rgba(255,255,255,.2), 0 0 0 0.1rem #0a0a0a; }
-  #power .pbrand { position: relative; z-index: 1; display: flex; align-items: flex-start; justify-content: space-between; padding: 3.6rem 1.8rem 0 3.8rem; height: 9.7rem; }
-  .plogo { position: relative; font: 400 3.4rem/1 "GA Logo", sans-serif; letter-spacing: -.02em; color: #4a4a4c; text-transform: uppercase; white-space: nowrap;
-    text-shadow: 0 0.1rem 0 rgba(255,255,255,.5), 0 -0.06rem 0 rgba(0,0,0,.5); padding-top: 1.2rem; }
-  .plogo small { font: 400 1.75rem/1 "GA Label", sans-serif; letter-spacing: 0; margin-left: 0.4rem; }
-  .plogo svg { position: absolute; left: 8.5rem; top: 0; width: 13rem; height: 2.6rem; }
-  .pmodel { text-align: right; font: 700 0.72rem/1.25 var(--key); color: #2a2a2a; text-transform: uppercase; text-shadow: 0 0.06rem 0 rgba(255,255,255,.45); }
-  .pmodel .dvb { display: inline-block; font: 400 1.5rem/1 "GA Logo", sans-serif; color: #3a3a3a; border: 0.15rem solid #3a3a3a; padding: 0 0.4rem; border-radius: 0.2rem; margin-bottom: 0.5rem; background: rgba(0,0,0,.08); }
-  .pmodel .yr { font: 700 1.25rem/1.4 var(--key); }
-  #power .bezel { position: absolute; z-index: 1; left: 0.7rem; right: 1.8rem; top: 10.8rem; height: 40rem; flex: none; padding: 1rem; border-radius: 1.4rem;
-    background: linear-gradient(#2a2b2d, #121314); }
-  #power .lcd { padding: 1.6rem 2.2rem; border-radius: 0.8rem; }
-  .bootrow { display: flex; justify-content: space-between; align-items: center; font: 400 3rem/1 "GA Dot", monospace; color: var(--crt); text-shadow: 0 0 0.6rem rgba(166,255,122,.5); }
-  .bootrow .lbatt { width: 5rem; height: 2.4rem; border-radius: 0.3rem; gap: 0.3rem; color: var(--crt); }
-  .bootrow .lbatt i { transform: skewX(-18deg); }
-  .boottitle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4.2rem; color: var(--crt);
-    font-family: "GA Dot", monospace; text-shadow: 0 0 0.6rem rgba(166,255,122,.45); padding-bottom: 2rem; }
-  .boottitle .big { font-size: 4.6rem; line-height: 1.1; }
-  .boottitle .sub { font-size: 2.2rem; display: flex; align-items: center; gap: 1.8rem; }
-  .boottitle .sub svg { width: 1.6rem; height: 1.8rem; }
-  #powermsg { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; font: 400 1.7rem/1.3 "GA Mono", monospace; text-align: center; color: var(--crt); }
-  body.booting #power .boottitle .big { animation: bootflash 1.2s steps(6) forwards; }
-  @keyframes bootflash { 0% { opacity: .2; } 30% { opacity: 1; } 45% { opacity: .5; } 60%, 100% { opacity: 1; } }
-  #power .side { position: absolute; z-index: 1; left: 0; right: 0; top: 52.4rem; }
-  .modelbl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 2.6rem 0 1.4rem; text-align: center; font: 700 1.3rem/1 var(--key); text-transform: uppercase; color: #2e2e2e;
-    text-shadow: 0 0.06rem 0 rgba(255,255,255,.45); }
-  .modelbl span { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; cursor: pointer; }
-  .modelbl span::after { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #444; box-shadow: inset 0 0.06rem 0.06rem #000, 0 0.06rem 0 rgba(255,255,255,.5); }
-  .modelbl span.lit:not([data-m=off]) { color: #62d63f; text-shadow: 0 0 0.6rem rgba(120,255,90,.6); }
-  .modelbl span.lit:not([data-m=off])::after { background: var(--crt); box-shadow: 0 0 0.6rem var(--crt); }
-  #pswitch { position: relative; margin: 1.4rem 4.6rem 0 3.1rem; height: 4.3rem; border-radius: 0.9rem; touch-action: none;
-    background: linear-gradient(#1a1a1b, #232324); box-shadow: 0 0 0 0.3rem #5d5d60, 0 0 0 0.4rem rgba(255,255,255,.4), inset 0 0.3rem 0.6rem #000; }
-  #pswitch .knob { position: absolute; top: 0.35rem; height: 3.6rem; width: 9rem; left: 0; border-radius: 0.7rem; touch-action: none; transition: left .25s cubic-bezier(.4,0,.3,1.2);
-    background: repeating-linear-gradient(90deg, #6f6f73 0 0.15rem, #d8d8da 0.15rem 0.5rem); box-shadow: 0 0 0 0.15rem #3a3a3c, inset 0 0.1rem 0 #fff, inset 0 -0.2rem 0.2rem rgba(0,0,0,.45), 0 0.3rem 0.6rem rgba(0,0,0,.8); }
-  #pswitch .knob::after { content: ""; position: absolute; left: calc(50% - 0.65rem); top: 0.5rem; bottom: 0.5rem; width: 1.3rem; border-radius: 0.15rem; background: linear-gradient(90deg, #a83a16, #c4501f 50%, #8a2a0c); box-shadow: 0 0 0 0.15rem #2a2a2a; }
-  .pwrrow { display: flex; align-items: center; gap: 0.9rem; padding: 2rem 2.8rem 0 2.2rem; }
-  .pwrled { width: 1.3rem; height: 1.3rem; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #7a2a28, #3a0d0c); box-shadow: 0 0 0 0.15rem #1a1a1a, inset 0 0.1rem 0.2rem #000; }
-  body.on .pwrled, body.booting .pwrled, #power .pwrled { background: radial-gradient(circle at 40% 35%, #ff9a90, var(--rec) 55%, #a1100c); box-shadow: 0 0 0 0.15rem #1a1a1a, 0 0 1rem rgba(255,59,59,.85); }
-  .pwrrow .t { font: 700 1.35rem/1 var(--key); color: #2e2e2e; text-shadow: 0 0.06rem 0 rgba(255,255,255,.45); }
-  .pwrrow .key { height: 2.5rem; width: 6.2rem; font-size: 1.2rem; font-weight: 700; }
-  .pwrrow .key:first-of-type { margin-left: auto; } .pwrrow .key + .key { margin-left: 1.7rem; }
-  .bootfoot { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; top: 65.4rem; }
-  .bootfoot .plate { position: absolute; left: 2rem; width: 26rem; top: 1rem; bottom: -2rem; border-radius: 3rem 3rem 0 0;
-    background: linear-gradient(175deg, rgba(255,255,255,.1), rgba(0,0,0,.18)); box-shadow: inset 0 0.2rem 0 rgba(255,255,255,.4), 0 -0.2rem 0.3rem rgba(0,0,0,.35), 0 0 0 0.12rem rgba(0,0,0,.35); }
-  .bootfoot .plate svg { position: absolute; left: 7rem; top: 2rem; width: 14rem; height: 3rem; }
-  .dvbadge { position: absolute; left: 2.7rem; top: 6rem; font: 400 2.2rem/1 "GA Logo", sans-serif; color: #4a4a4c; border: 0.2rem solid #4a4a4c; padding: 0 0.6rem; border-radius: 0.3rem; background: rgba(0,0,0,.12); }
-  .bootfoot .lines { position: absolute; left: 2.6rem; right: 3.8rem; top: 9.4rem; height: 4rem; background: repeating-linear-gradient(0deg, transparent 0 0.7rem, rgba(0,0,0,.28) 0.7rem 0.85rem, rgba(255,255,255,.35) 0.85rem 1rem); }
-  .bootfoot .gpanel { position: absolute; left: 25.6rem; right: -1rem; top: 0; bottom: -2rem; border-radius: 5rem 0 0 0;
-    background: linear-gradient(160deg, rgba(255,255,255,.12), rgba(0,0,0,.16)); box-shadow: inset 0.2rem 0.2rem 0 rgba(255,255,255,.4), -0.2rem -0.2rem 0.3rem rgba(0,0,0,.35); }
-  .bootfoot .grille { position: absolute; left: 4rem; top: 4.2rem; grid-template-columns: repeat(4, 0.75rem); gap: 0.85rem; }
-  .bootfoot .grille i { width: 0.75rem; height: 0.75rem; }
-
+  .bootimg { position: relative; flex: none; width: min(100vw, calc(100vh * 851 / 1847)); aspect-ratio: 851 / 1847; container-type: inline-size;
+    background: url(boot.jpg) center / 100% 100% no-repeat; }
+  .b-lcd { position: absolute; left: 12.221%; top: 18.733%; width: 81.786%; height: 45.046%; border-radius: 1.2cqw; overflow: hidden; pointer-events: none; }
+  .b-lcd .flash { position: absolute; inset: 0; background: rgba(166,255,122,.16); opacity: 0; }
+  body.booting .b-lcd .flash { animation: bootflash 1.2s steps(6) forwards; }
+  @keyframes bootflash { 0% { opacity: .9; } 30% { opacity: 0; } 45% { opacity: .6; } 60%, 100% { opacity: 0; } }
+  #powermsg { position: absolute; left: 4%; right: 4%; bottom: 5%; font: 400 4.4cqw/1.25 "GA Mono", monospace; text-align: center; color: var(--crt);
+    text-transform: uppercase; text-shadow: 0 0 1cqw rgba(166,255,122,.5); }
+  .modelbl { position: absolute; left: 0; right: 0; top: 66.486%; height: 3.357%; }
+  .modelbl span { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; cursor: pointer; padding: 0 2cqw 2cqw;
+    font: 700 3.5cqw/1 var(--key); letter-spacing: .01em; text-transform: uppercase; color: #2c2c2c; text-shadow: 0 0.15cqw 0 rgba(255,255,255,.35); white-space: nowrap; }
+  .modelbl span::after { content: ""; width: 1.4cqw; height: 1.4cqw; border-radius: 50%; background: #3e3e3e; box-shadow: inset 0 0.15cqw 0.2cqw #000, 0 0.12cqw 0 rgba(255,255,255,.45); }
+  .modelbl span[data-m=off] { left: 24.912%; } .modelbl span[data-m=camera] { left: 49.824%; } .modelbl span[data-m=playback] { left: 78.848%; }
+  .modelbl span.lit:not([data-m=off]) { color: #8ff25e; text-shadow: 0 0 1.4cqw rgba(140,255,90,.75); }
+  .modelbl span.lit:not([data-m=off])::after { background: #a6ff7a; box-shadow: 0 0 1.6cqw #8cff5a; }
+  #pswitch { position: absolute; left: 17.391%; top: 70.709%; width: 71.210%; height: 4.873%; touch-action: none; }
+  #pswitch .knob { position: absolute; top: 0; height: 100%; width: 33.828%; left: 0; touch-action: none; cursor: grab;
+    background: url(knob.png) center / 100% 100% no-repeat; filter: drop-shadow(0 0.5cqw 0.6cqw rgba(0,0,0,.6)); transition: left .25s cubic-bezier(.4,0,.3,1.2); }
+  #power .hit { position: absolute; border: 0; background: transparent; border-radius: 4cqw; padding: 0; }
+  #power .hit:active { background: rgba(0,0,0,.22); }
+  #pmenu { left: 56.169%; top: 77.098%; width: 15.746%; height: 3.140%; }
+  #pset { left: 76.146%; top: 77.098%; width: 15.746%; height: 3.140%; }
   /* ===== converting + errors ===== */
   #convert { position: fixed; left: 1.2rem; right: 1.2rem; bottom: calc(var(--sab) + 1.2rem); z-index: 15; display: none; padding: 1.6rem 1.8rem; border-radius: 1.6rem;
     background: var(--scr); color: var(--crt); font: 400 1.9rem/1.25 "GA Mono", monospace; text-transform: uppercase; text-shadow: 0 0 0.5rem rgba(166,255,122,.45);
@@ -393,6 +360,7 @@
     body.m-camera #s-camera, body.m-playback #s-playback { display: grid; grid-template-columns: minmax(0, 1fr) 31rem; grid-template-rows: auto minmax(0, 1fr); }
     #s-camera .brand, #s-playback .brand { grid-column: 1; padding: 0.8rem 1.8rem 0.6rem; height: 3rem; }
     #s-camera .bezel, #s-playback .bezel { grid-column: 1; grid-row: 2; margin: 0 0 1.2rem 1.2rem; }
+    #s-camera .bezel { justify-self: center; margin: 0 0 1.2rem 0; }
     .controls { grid-column: 2; grid-row: 1 / 3; align-content: center; padding: 1rem 1.6rem; }
     .row1 { grid-template-columns: 1fr 1fr; grid-template-rows: 3rem 3.8rem; height: auto; gap: 1.4rem 1.6rem; }
     .row1 .tport { grid-column: 1 / -1; grid-row: 2; }
@@ -407,12 +375,6 @@
     #s-settings .panel { grid-column: 2; grid-row: 1 / 4; margin: 1rem 1rem 0 0; border-radius: 2rem 2rem 0 0; }
     #s-settings .navbar { grid-column: 1; grid-row: 3; align-self: end; grid-template-columns: repeat(3, 9.4rem); padding: 1.4rem 0.6rem; margin-top: 1rem; background: none; box-shadow: none; }
     .navbtn { height: 5.6rem; }
-    #power .chassis { left: 0; top: 0; border-radius: 0; }
-    .grip { display: none; }
-    #power .pbrand { padding: 1.6rem 2rem 0 2.4rem; height: auto; position: absolute; left: 0; width: 46rem; }
-    #power .bezel { left: 1.6rem; width: 46rem; right: auto; top: 7.4rem; bottom: 1.6rem; height: auto; }
-    #power .side { left: 49rem; right: 1rem; top: 9rem; }
-    .bootfoot { display: none; }
   }
   #player .psave { position: absolute; right: 1.2rem; bottom: 2.6rem; border: 0; background: rgba(14,26,15,.88); color: var(--crt); font: 400 1.9rem/1 "GA Mono", monospace;
     text-transform: uppercase; padding: 0.6rem 1rem; border-radius: 0.5rem; box-shadow: 0 0 0 0.12rem rgba(166,255,122,.55); text-shadow: 0 0 0.5rem rgba(166,255,122,.5); }
@@ -475,6 +437,8 @@
           <div id="vfwrap">
             <div id="vf">
               <canvas id="vfcanvas" width="480" height="640"></canvas>
+            </div>
+            <div id="osdlayer">
               <div class="osd" id="osd-tl"><span class="batt"><i></i><i></i><i></i></span> <span id="status">STBY</span><br><span id="osd-night"></span><span id="osd-zoom"></span></div>
               <div class="osd" id="osd-tr">SP <span id="counter">0:00:00</span><br><span id="osd-aspect"></span><span id="osd-light"></span></div>
               <div class="osd" id="osd-bl">
@@ -550,7 +514,7 @@
           <div class="srow"><svg><use href="#i-mic"/></svg><div class="name">Audio (mic)</div>
             <button class="tog" data-opt="mic"><span class="on">ON</span><span class="knob"></span><span class="off">OFF</span></button></div>
           <div class="srow"><svg><use href="#i-bolt"/></svg><div class="name">Flash / light</div>
-            <div class="seg" data-opt="light" data-vals="auto|on|off"><button>AUTO</button><button>ON</button><button>OFF</button></div></div>
+            <div class="seg" data-opt="flash" data-vals="auto|on|off"><button>AUTO</button><button>ON</button><button>OFF</button></div></div>
           <div class="srow"><svg><use href="#i-sd"/></svg><div class="name">Storage</div>
             <div class="sel wide ro"><button><svg><use href="#i-lt"/></svg></button><span class="v" id="storelbl">iPHONE</span><button><svg><use href="#i-rt"/></svg></button></div></div>
           <div class="srow"><svg><use href="#i-haptic"/></svg><div class="name">Haptics</div>
@@ -674,33 +638,13 @@
 </div>
 
 <!-- ======================= POWER / BOOT ======================= -->
-<div id="power" class="body">
-  <div class="grip"></div>
-  <div class="chassis">
-    <div class="pbrand">
-      <div class="plogo"><svg viewBox="0 0 130 26"><path d="M4 22 C40 4, 95 0, 128 6 C96 4, 48 8, 10 24 Z" fill="#4a4a4c"/></svg>Gio’s<small>Analog</small></div>
-      <div class="pmodel"><span class="dvb">DV</span><br>Digital video camcorder<br><span class="yr">2002</span></div>
-    </div>
-    <div class="bezel">
-      <div class="lcd">
-        <div class="bootrow"><span class="lbatt"><i></i><i></i><i></i><i></i></span><span>SP</span></div>
-        <div class="boottitle">
-          <div class="big">Gio’s<br>Analog</div>
-          <div class="sub"><svg><use href="#i-play"/></svg>Select mode</div>
-        </div>
-        <div id="powermsg"></div>
-      </div>
-    </div>
-    <div class="side">
-      <div class="modelbl"><span data-m="off" class="lit">Off</span><span data-m="camera">Camera</span><span data-m="playback">Playback</span></div>
-      <div id="pswitch" role="slider" aria-label="Mode switch: off, camera, playback"><div class="knob"></div></div>
-      <div class="pwrrow"><span class="pwrled"></span><span class="t">POWER</span><button class="key" id="pmenu">Menu</button><button class="key" id="pset">Set</button></div>
-    </div>
-    <div class="bootfoot">
-      <div class="plate"><svg viewBox="0 0 140 30"><path d="M2 28 C40 10, 100 2, 138 4 C100 6, 50 14, 8 30 Z" fill="rgba(0,0,0,.35)"/></svg></div>
-      <span class="dvbadge">DV</span><div class="lines"></div>
-      <div class="gpanel"><div class="grille"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-    </div>
+<div id="power">
+  <div class="bootimg">
+    <div class="b-lcd"><div class="flash"></div><div id="powermsg"></div></div>
+    <div class="modelbl"><span data-m="off" class="lit">Off</span><span data-m="camera">Camera</span><span data-m="playback">Playback</span></div>
+    <div id="pswitch" role="slider" aria-label="Mode switch: off, camera, playback"><div class="knob"></div></div>
+    <button class="hit" id="pmenu" aria-label="Menu"></button>
+    <button class="hit" id="pset" aria-label="Set"></button>
   </div>
 </div>
 <div id="err" hidden></div>

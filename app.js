@@ -4,7 +4,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 
 // ---------- settings ----------
 const LOOK = { trail: 0.7, cast: 0.5, shake: 0.6, ca: 0.8, sharp: 0.5, bloom: 0.8, noise: 0.7, comp: 0.4, vig: 0.4 };
-const DEFAULTS = Object.assign({ cam: 'gl2', gain: 0, wb: 'auto', mode: '60i', aspect: '4:3', size: 'sd', stamp: false, mic: true, light: 'auto', haptics: true }, LOOK);
+const DEFAULTS = Object.assign({ cam: 'gl2', gain: 0, wb: 'auto', mode: '60i', aspect: '4:3', size: 'sd', stamp: false, mic: true, flash: 'off', haptics: true }, LOOK);
 let S = Object.assign({}, DEFAULTS);
 try { Object.assign(S, JSON.parse(localStorage.getItem('dv3ccd-settings-v4') || '{}')); } catch (e) {}
 const saveSettings = () => localStorage.setItem('dv3ccd-settings-v4', JSON.stringify(S));
@@ -172,7 +172,7 @@ function render(video) {
   if (S.stamp) drawStamp(stampDate || new Date());
 }
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-document.fonts && document.fonts.load('16px "GL2 OSD"').then(() => { stampKey = ''; });
+document.fonts && Promise.all([document.fonts.load('16px "GL2 OSD"'), document.fonts.load('16px "GA Mono"')]).then(() => { stampKey = ''; });
 function drawStamp(d) {
   const W = out.width, H = out.height;
   const key = `${W}x${H} ${d.getFullYear()} ${d.getMonth()} ${d.getDate()} ${d.getHours()}:${d.getMinutes()}:${d.getSeconds()}`;
@@ -195,16 +195,16 @@ function drawStamp(d) {
   gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
 }
 function paintStamp(octx, d, W, H) {
-  const fs = Math.round(H * 0.044);
+  const fs = Math.round(H * 0.062);
   let h = d.getHours(); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12;
   const p2 = n => String(n).padStart(2, '0');
   const l1 = `${ap} ${h}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
   const l2 = `${MON[d.getMonth()]}. ${String(d.getDate()).padStart(2, ' ')} ${d.getFullYear()}`;
-  octx.font = `400 ${fs}px "GL2 OSD", monospace`;
+  octx.font = `400 ${fs}px "GA Mono", monospace`;
   octx.textAlign = 'right'; octx.textBaseline = 'alphabetic';
-  const x = W - W * 0.07, y2 = H - H * 0.08, y1 = y2 - fs * 1.25;
+  const x = W - W * 0.07, y2 = H - H * 0.075, y1 = y2 - fs * 1.0;
   for (const [t, y] of [[l1, y1], [l2, y2]]) {
-    octx.lineJoin = 'round'; octx.lineWidth = Math.max(2, fs * 0.14); octx.strokeStyle = '#000'; octx.strokeText(t, x, y);
+    octx.lineJoin = 'round'; octx.lineWidth = Math.max(2, fs * 0.12); octx.strokeStyle = '#000'; octx.strokeText(t, x, y);
     octx.fillStyle = '#f4f4f4'; octx.fillText(t, x, y);
   }
 }
@@ -290,14 +290,14 @@ function torchTrack() {
 }
 function applyLight() {
   const t = torchTrack(); if (!t) return;
-  const want = S.light === 'on' || (S.light === 'auto' && darkScene);
+  const want = S.flash === 'on' || (S.flash === 'auto' && darkScene);
   if (want === torchOn) return;
   torchOn = want;
   t.applyConstraints({ advanced: [{ torch: want }] }).catch(() => { torchOn = null; });
   const o = $('#osd-light'); if (o) o.textContent = want ? ' LIGHT' : '';
 }
 setInterval(() => {                       // one tiny 16x12 sample a second, never per frame
-  if (S.light !== 'auto' || !camStream || !torchTrack() || camVideo.readyState < 2) return;
+  if (S.flash !== 'auto' || !camStream || !torchTrack() || camVideo.readyState < 2) return;
   try {
     lumCtx.drawImage(camVideo, 0, 0, 16, 12);
     const d = lumCtx.getImageData(0, 0, 16, 12).data; let sum = 0;
@@ -534,10 +534,18 @@ function idleShape() {
 }
 function fitVF() {
   if (!activeVideo || activeVideo === camVideo && !camStream) idleShape();
-  const wrap = $('#vfwrap'), vf = $('#vf');
+  const wrap = $('#vfwrap'), vf = $('#vf'), bezel = $('#s-camera .bezel');
   const ar = (out.width || 640) / (out.height || 480);
-  const W = wrap.clientWidth, H = wrap.clientHeight;
-  let w = W, h = W / ar; if (h > H) { h = H; w = H * ar; }
+  bezel.style.width = '';
+  let W = wrap.clientWidth, H = wrap.clientHeight;
+  if (innerWidth > innerHeight && W / H > ar) {
+    // landscape: narrow the screen to the picture's shape, so there are no side bars
+    const extra = bezel.offsetWidth - W;
+    bezel.style.width = Math.round(H * ar + extra) + 'px';
+    W = wrap.clientWidth; H = wrap.clientHeight;
+  }
+  // fill the whole screen (no black bars); the small overflow is cropped at the edges
+  let w = W, h = W / ar; if (h < H) { h = H; w = H * ar; }
   vf.style.width = w + 'px'; vf.style.height = h + 'px';
   document.body.classList.toggle('portrait', innerHeight > innerWidth);
 }

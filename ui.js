@@ -45,9 +45,11 @@ const UI = (() => {
   const sw = $('#pswitch'), knob = sw.querySelector('.knob');
   const stops = ['off', 'camera', 'playback'];
   let pos = 0;
+  const FR = [0, 0.415, 1];                        // knob stops, as in the mockup's slot
+  const near = f => FR.reduce((bi, v, i) => Math.abs(v - f) < Math.abs(FR[bi] - f) ? i : bi, 0);
   function place(i, animate = true) {
     pos = i; knob.style.transition = animate ? '' : 'none';
-    knob.style.left = `calc(${i} * 33.333% + ${[6, 0, -6][i]}px)`;
+    knob.style.left = `${FR[i] * (100 - 205 / 6.06)}%`;
     $$('.modelbl span').forEach(s => s.classList.toggle('lit', s.dataset.m === stops[i]));
   }
   place(0, false);
@@ -63,12 +65,12 @@ const UI = (() => {
     const max = drag.r.width - knob.offsetWidth;
     const l = Math.max(0, Math.min(max, drag.l0 + e.clientX - drag.x0));
     knob.style.left = l + 'px';
-    const i = Math.round(l / max * 2);
+    const i = near(l / max);
     $$('.modelbl span').forEach(s => s.classList.toggle('lit', s.dataset.m === stops[i]));
   });
   const release = () => {
     if (!drag) return;
-    const max = drag.r.width - knob.offsetWidth, i = Math.round(knob.offsetLeft / max * 2);
+    const max = drag.r.width - knob.offsetWidth, i = near(knob.offsetLeft / max);
     drag = null; place(i);
     if (i > 0) powerOn(stops[i]);
   };
