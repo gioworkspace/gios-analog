@@ -100,17 +100,17 @@
   .tport button svg { width: 1.7rem; height: 1.7rem; filter: drop-shadow(0 0.1rem 0 rgba(0,0,0,.6)); }
 
   /* W–T rocker: W on top, T at the bottom, like the mockup */
-  .rocker { position: relative; width: 4.8rem; height: 12.4rem; border-radius: 2.4rem; flex: none; touch-action: none; --r: 0;
+  .rocker { position: relative; width: 6.8rem; height: 20rem; border-radius: 3.4rem; flex: none; touch-action: none; --r: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 0.6rem 0 0.5rem;
     background: linear-gradient(90deg, #1c1c1d, #2f3032 50%, #1c1c1d);
     box-shadow: 0 0 0 0.2rem #4a4a4c, 0 0 0 0.3rem rgba(255,255,255,.35), inset 0 0.2rem 0.5rem rgba(0,0,0,.8); }
-  .rocker .zl { font: 500 1.35rem/1 var(--key); color: #e6e6e6; }
-  .rocker .ztrack { position: relative; flex: 1; width: 3.4rem; margin: 0.5rem 0; border-radius: 0.6rem; background: #0b0b0c; box-shadow: inset 0 0.2rem 0.4rem #000; }
-  .rocker .zknob { position: absolute; left: 0.25rem; right: 0.25rem; top: 0.3rem; bottom: 0.3rem; border-radius: 0.5rem; transition: transform .12s;
-    transform: translateY(calc(var(--r) * 0.9rem)) perspective(10rem) rotateX(calc(var(--r) * -14deg));
-    background: repeating-linear-gradient(0deg, #3a3a3c 0 0.18rem, #8d8d90 0.18rem 0.42rem), #555;
-    box-shadow: 0 0.2rem 0.4rem rgba(0,0,0,.8), inset 0 0.1rem 0 rgba(255,255,255,.5); }
-  .rocker .zknob::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 0.25rem); height: 0.5rem; background: #1a1a1b; }
+  .rocker .zl { font: 500 1.7rem/1 var(--key); color: #e6e6e6; }
+  .rocker .ztrack { position: relative; flex: 1; width: 4.8rem; margin: 0.5rem 0; border-radius: 0.6rem; background: #0b0b0c; box-shadow: inset 0 0.2rem 0.4rem #000; }
+  .rocker .zknob { position: absolute; left: 0.3rem; right: 0.3rem; height: 4.2rem; border-radius: 0.6rem; transition: top .12s;
+    top: calc(50% - 2.1rem + var(--r) * (50% - 2.4rem));
+    background: repeating-linear-gradient(0deg, #3a3a3c 0 0.18rem, #9a9a9d 0.18rem 0.46rem), #666;
+    box-shadow: 0 0.25rem 0.5rem rgba(0,0,0,.85), inset 0 0.12rem 0 rgba(255,255,255,.55), inset 0 -0.15rem 0.2rem rgba(0,0,0,.5); }
+  .rocker .ztrack::before { content: ""; position: absolute; left: calc(50% - 0.1rem); top: 0.8rem; bottom: 0.8rem; width: 0.2rem; border-radius: 0.1rem; background: #262628; }
 
   /* D-pad: four separate wedges and an OK button, in a dark ring */
   .dpad { position: relative; width: 13.8rem; height: 13.8rem; border-radius: 50%; flex: none;
@@ -156,12 +156,14 @@
 
   /* ===== CAMERA + PLAYBACK controls (same body) ===== */
   .controls { position: relative; flex: none; display: grid; grid-template-columns: minmax(0, 1fr);
-    padding: 3.2rem 1.6rem max(0.8rem, var(--sab)) 1.6rem; }
+    padding: 2.2rem 1.6rem max(0.8rem, var(--sab)) 1.6rem; }
   .row1 { display: grid; grid-template-columns: 5.8rem minmax(0, 1fr) 6.1rem; gap: 1.8rem; align-items: center; height: 3.8rem; }
-  .row2 { position: relative; display: grid; grid-template-columns: 6rem minmax(0, 1fr) 8.1rem; align-items: center; justify-items: center; height: 14rem; margin-top: 1.7rem; }
-  .row2 .rocker { justify-self: start; margin-left: 1.2rem; }
-  .row2 .grille2 { position: absolute; right: 6rem; bottom: -0.2rem; }
-  .row3 { position: relative; display: flex; align-items: flex-end; justify-content: space-between; margin-top: 0.8rem; }
+  .row2 { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 3rem; align-items: center; justify-items: center; height: 20rem; margin-top: 1.7rem; }
+  .row2 .dpad { justify-self: start; } .row2 .rocker { justify-self: end; }
+  .recwrap { display: flex; flex-direction: column; align-items: center; gap: 1.6rem; padding-top: 2.6rem; }
+  .recwrap .reckey { width: 9.6rem; height: 9.6rem; }
+  
+  .row3 { position: relative; display: flex; align-items: flex-end; justify-content: flex-end; height: 2.2rem; margin-top: 0.4rem; }
   .row3::before { content: ""; position: absolute; left: 14.6rem; right: -1.6rem; top: 0.8rem; bottom: -5rem; border-top-left-radius: 3rem;
     border-top: 0.2rem solid rgba(0,0,0,.25); box-shadow: inset 0 0.15rem 0 rgba(255,255,255,.4); background: linear-gradient(rgba(255,255,255,.06), rgba(0,0,0,.05)); pointer-events: none; }
   .row3 .engrave { position: relative; padding-bottom: 0.5rem; }
@@ -169,7 +171,9 @@
   body.recording .hide-rec { opacity: .35; pointer-events: none; }
 
   /* camera viewfinder inside the LCD */
-  #s-camera .lcd { background: #000; }
+  #s-camera .lcd { background: #000; border-radius: 0.3rem; }
+  #vfarea { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
+  #vfarea .bezel { flex: none; margin: 0; }
   #vfwrap { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   #vf { flex: none; }
   #osdlayer { position: absolute; inset: 0; pointer-events: none; }
@@ -353,21 +357,45 @@
   #hapsw { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
 
   /* ===== landscape: screen left, controls right ===== */
+  /* ===== portrait camera + playback: same cast body as the start page ===== */
+  @media (orientation: portrait) {
+    body.m-camera .body::before, body.m-playback .body::before, body.m-camera .chassis::after, body.m-playback .chassis::after { display: none; }
+    body.m-camera .chassis, body.m-playback .chassis { margin: 0; border-radius: 0; box-shadow: none; background: #040404; align-items: center; justify-content: flex-end; }
+    #s-camera, #s-playback { flex: none; width: min(100vw, calc(100dvh * 851 / 1847)); aspect-ratio: 851 / 1847;
+      background: url(cambody.jpg) center / 100% 100% no-repeat; }
+    #s-camera .brand, #s-playback .brand, #s-camera .row3, #s-playback .row3 { display: none; }
+    #vfarea, #s-playback > .bezel { position: absolute; left: 10.81%; width: 85.31%; top: 17.6%; height: 44.6%; margin: 0; }
+    #s-playback > .bezel { flex: none; }
+    #vfarea .bezel, #s-playback > .bezel { padding: 1rem; border-radius: 1.6rem;
+      background: linear-gradient(#2b2b2c, #1a1a1b 8%, #161617 92%, #262627);
+      box-shadow: 0 0 0 0.15rem #0c0c0c, 0 0 0 0.32rem rgba(225,222,218,.5), 0 0.35rem 0.4rem 0.2rem rgba(0,0,0,.38),
+        inset 0 0.15rem 0.25rem rgba(0,0,0,.85), inset 0 0 0 0.12rem #0a0a0a, inset 0 -0.12rem 0 rgba(255,255,255,.14); }
+    #s-camera .controls, #s-playback .controls { position: absolute; inset: 0; display: block; padding: 0; pointer-events: none; }
+    #s-camera .controls > *, #s-playback .controls > * { pointer-events: auto; }
+    #s-camera .row1, #s-playback .row1 { position: absolute; left: 10.2%; width: 85.4%; top: 63.7%; height: 3.8rem; gap: 1rem; grid-template-columns: 6rem minmax(0, 1fr) 6.8rem; }
+    #s-camera .row2, #s-playback .row2 { position: static; display: block; height: 0; margin: 0; }
+    #s-camera .recwrap, #s-playback .recwrap { position: absolute; left: 42.4%; top: 69.5%; width: 24.4%; padding: 0; gap: 0; }
+    #s-camera .recwrap .grille2, #s-playback .recwrap .grille2 { position: fixed; visibility: hidden; }
+    #s-playback .thumb .meta { flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+    #s-camera .rocker, #s-playback .rocker { position: absolute; left: 76.6%; top: 69.6%; height: 26.4%; pointer-events: auto; }
+  }
+
   @media (orientation: landscape) {
     .body::before { display: none; }
     .chassis { margin: 0; border-radius: 0; }
     #s-camera, #s-playback { display: none; }
-    body.m-camera #s-camera, body.m-playback #s-playback { display: grid; grid-template-columns: minmax(0, 1fr) 31rem; grid-template-rows: auto minmax(0, 1fr); }
-    #s-camera .brand, #s-playback .brand { grid-column: 1; padding: 0.8rem 1.8rem 0.6rem; height: 3rem; }
-    #s-camera .bezel, #s-playback .bezel { grid-column: 1; grid-row: 2; margin: 0 0 1.2rem 1.2rem; }
-    #s-camera .bezel { justify-self: center; margin: 0 0 1.2rem 0; }
-    .controls { grid-column: 2; grid-row: 1 / 3; align-content: center; padding: 1rem 1.6rem; }
-    .row1 { grid-template-columns: 1fr 1fr; grid-template-rows: 3rem 3.8rem; height: auto; gap: 1.4rem 1.6rem; }
-    .row1 .tport { grid-column: 1 / -1; grid-row: 2; }
-    .row2 { margin-top: 1.4rem; grid-template-columns: 5.4rem minmax(0, 1fr) 8.1rem; }
-    .row2 .rocker { margin-left: 0.3rem; } .row2 .grille2 { display: none; } .row2 .dpad { transform: scale(.88); }
-    .row3 { margin-top: 1.2rem; } .row3::before, .row3 .engrave { display: none; }
-    .row3 .key { width: 12rem; }
+    body.m-camera #s-camera, body.m-playback #s-playback { display: grid; grid-template-columns: minmax(0, 1fr) 30rem; grid-template-rows: auto minmax(0, 1fr); }
+    #s-camera .brand, #s-playback .brand { grid-column: 1 / -1; padding: 1rem 2.4rem 0.8rem 2rem; height: 3rem; }
+    #s-playback .bezel { grid-column: 1; grid-row: 2; margin: 0 0 1.6rem 1.6rem; }
+    #vfarea { grid-column: 1; grid-row: 2; margin: 0 0 1.6rem 1.6rem; }
+    .controls { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 3rem 3.8rem minmax(0, 1fr);
+      gap: 1.6rem 1.4rem; align-content: stretch; padding: 0.4rem 2.2rem 1.6rem 2rem; }
+    .row1, .row2 { display: contents; }
+    .row1 > .key:first-child { grid-column: 1; grid-row: 1; } .row1 > .key:last-child { grid-column: 2; grid-row: 1; }
+    .row1 .tport { grid-column: 1 / 3; grid-row: 2; }
+    .recwrap { grid-column: 1; grid-row: 3; align-self: center; justify-self: center; padding-top: 0; gap: 1.4rem; }
+    .row2 .rocker { grid-column: 2; grid-row: 3; align-self: center; justify-self: center; height: 100%; max-height: 24rem; }
+    .row3 { display: none; }
     #s-settings { display: none; }
     body.m-settings #s-settings { display: grid; grid-template-columns: 34rem minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
     #s-settings .brand { grid-column: 1; padding: 1.2rem 2rem 0.8rem 2.4rem; }
@@ -432,6 +460,7 @@
         <div class="logo">Gio’s<small>Analog</small></div>
         <div class="model">Digital video camera <span class="dvlogo">DV</span></div>
       </div>
+      <div id="vfarea">
       <div class="bezel">
         <div class="lcd">
           <div id="vfwrap">
@@ -455,6 +484,7 @@
           </div>
         </div>
       </div>
+      </div>
       <div class="controls">
         <div class="row1">
           <button class="key hide-rec" id="setbtn">Menu</button>
@@ -466,20 +496,13 @@
           <button class="key hide-rec" id="clipsbtn">Clips</button>
         </div>
         <div class="row2">
-          <div class="rocker" id="zoomctl" aria-label="Zoom: W wide, T tele"><span class="zl">W</span><div class="ztrack"><div class="zknob"></div></div><span class="zl">T</span></div>
-          <div class="dpad" id="camdpad">
-            <div class="wedges"><i></i></div>
-            <button class="d up" data-d="up" aria-label="Gain up"><svg><use href="#i-up"/></svg></button>
-            <button class="d lt" data-d="lt" aria-label="Previous look"><svg><use href="#i-lt"/></svg></button>
-            <button class="d rt" data-d="rt" aria-label="Next look"><svg><use href="#i-rt"/></svg></button>
-            <button class="d dn" data-d="dn" aria-label="Gain down"><svg><use href="#i-dn"/></svg></button>
-            <button class="ok" data-d="ok" aria-label="Display">OK</button>
+          <div class="recwrap">
+            <button class="reckey" id="recbtn" aria-label="Record"><span class="face"><span class="tally"></span><span class="lbl"></span></span></button>
+            <div class="grille2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
-          <button class="reckey" id="recbtn" aria-label="Record"><span class="face"><span class="tally"></span><span class="lbl"></span></span></button>
-          <div class="grille2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="rocker" id="zoomctl" aria-label="Zoom: W wide, T tele"><span class="zl">W</span><div class="ztrack"><div class="zknob"></div></div><span class="zl">T</span></div>
         </div>
         <div class="row3">
-          <div class="memory"><svg><use href="#i-sd"/></svg><span>Memory<br><span class="memfree">-- GB free</span></span></div>
           <div class="engrave">MiniDV compatible</div>
         </div>
       </div>
@@ -546,7 +569,6 @@
         </div>
 
         <div class="tab" id="t-store" data-title="Storage">
-          <div class="srow"><svg><use href="#i-sd"/></svg><div class="name">Free space</div><div class="sel ro"><button></button><span class="v memfree">--</span><button></button></div></div>
           <div class="srow"><svg><use href="#i-tape"/></svg><div class="name">Clips</div><div class="sel ro"><button></button><span class="v" id="clipcount">0</span><button></button></div></div>
           <div class="srow"><svg><use href="#i-film"/></svg><div class="name">Clips size</div><div class="sel ro"><button></button><span class="v" id="clipsize">0 MB</span><button></button></div></div>
           <div class="srow"><svg><use href="#i-import"/></svg><div class="name">Import video</div><button class="key" id="importbtn2">Import</button></div>
@@ -556,8 +578,8 @@
         <div class="tab" id="t-info" data-title="Info">
           <div class="about"><b>GIO’S ANALOG</b> · Digital video camera · Model GA-2002<br><br>
             Works offline once opened. Everything is processed and stored on this iPhone.<br><br>
-            <b>Camera keys:</b> W/T rocker zooms. D-pad ▲▼ gain, ◀▶ GL2 / VHS look, OK hides or shows the display.<br><br>
-            <b>Playback keys:</b> D-pad picks a clip, OK plays it, W/T sets the volume.<br><br>
+            <b>Camera keys:</b> W/T rocker zooms (push toward T to zoom in). Gain, look and display are in Settings.<br><br>
+            <b>Playback:</b> tap a clip to pick it, tap again or press ▶ to play. W/T sets the volume.<br><br>
             <span id="a2hs" hidden>Tip: in Safari tap Share, then "Add to Home Screen" so it opens like an app.</span></div>
         </div>
       </div>
@@ -603,20 +625,13 @@
           <button class="key red" id="delbtn">Delete</button>
         </div>
         <div class="row2">
-          <div class="rocker" id="volctl" aria-label="Volume"><span class="zl">W</span><div class="ztrack"><div class="zknob"></div></div><span class="zl">T</span></div>
-          <div class="dpad" id="pdpad">
-            <div class="wedges"><i></i></div>
-            <button class="d up" data-d="up" aria-label="Up"><svg><use href="#i-up"/></svg></button>
-            <button class="d lt" data-d="lt" aria-label="Left"><svg><use href="#i-lt"/></svg></button>
-            <button class="d rt" data-d="rt" aria-label="Right"><svg><use href="#i-rt"/></svg></button>
-            <button class="d dn" data-d="dn" aria-label="Down"><svg><use href="#i-dn"/></svg></button>
-            <button class="ok" data-d="ok" aria-label="OK">OK</button>
+          <div class="recwrap">
+            <button class="reckey" data-go="camera" aria-label="Back to camera"><span class="face"><span class="tally"></span><span>REC</span></span></button>
+            <div class="grille2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
-          <button class="reckey" data-go="camera" aria-label="Back to camera"><span class="face"><span class="tally"></span><span>REC</span></span></button>
-          <div class="grille2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="rocker" id="volctl" aria-label="Volume"><span class="zl">W</span><div class="ztrack"><div class="zknob"></div></div><span class="zl">T</span></div>
         </div>
         <div class="row3">
-          <div class="memory"><svg><use href="#i-sd"/></svg><span>Memory<br><span class="memfree">-- GB free</span></span></div>
           <div class="engrave">MiniDV compatible</div>
         </div>
       </div>

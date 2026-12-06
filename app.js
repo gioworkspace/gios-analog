@@ -534,20 +534,32 @@ function idleShape() {
 }
 function fitVF() {
   if (!activeVideo || activeVideo === camVideo && !camStream) idleShape();
-  const wrap = $('#vfwrap'), vf = $('#vf'), bezel = $('#s-camera .bezel');
+  const area = $('#vfarea'), bez = $('#vfarea .bezel'), vf = $('#vf');
   const ar = (out.width || 640) / (out.height || 480);
-  bezel.style.width = '';
-  let W = wrap.clientWidth, H = wrap.clientHeight;
-  if (innerWidth > innerHeight && W / H > ar) {
-    // landscape: narrow the screen to the picture's shape, so there are no side bars
-    const extra = bezel.offsetWidth - W;
-    bezel.style.width = Math.round(H * ar + extra) + 'px';
-    W = wrap.clientWidth; H = wrap.clientHeight;
-  }
-  // fill the whole screen (no black bars); the small overflow is cropped at the edges
-  let w = W, h = W / ar; if (h < H) { h = H; w = H * ar; }
+  const cs = getComputedStyle(bez);
+  const pw = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), ph = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const AW = area.clientWidth - pw, AH = area.clientHeight - ph;
+  if (AW <= 0 || AH <= 0) return;
+  // show exactly the recorded frame: same shape, nothing cropped, no bars
+  let w = AW, h = AW / ar; if (h > AH) { h = AH; w = AH * ar; }
+  w = Math.floor(w); h = Math.floor(h);
+  bez.style.width = (w + pw) + 'px'; bez.style.height = (h + ph) + 'px';
   vf.style.width = w + 'px'; vf.style.height = h + 'px';
   document.body.classList.toggle('portrait', innerHeight > innerWidth);
+}
+// portrait playback: the screen gets the same size and ratio as the camera viewfinder
+function fitPB() {
+  const ps = $('#s-playback'), b = $('#s-playback > .bezel');
+  b.style.width = b.style.height = b.style.left = b.style.top = '';
+  if (!ps.clientWidth || innerWidth > innerHeight) return;
+  const ar = (out.width || 640) / (out.height || 480), cs = getComputedStyle(b);
+  const pw = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), ph = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const AW = ps.clientWidth * 0.8531 - pw, AH = ps.clientHeight * 0.446 - ph;
+  let w = AW, h = AW / ar; if (h > AH) { h = AH; w = AH * ar; }
+  w = Math.floor(w) + pw; h = Math.floor(h) + ph;
+  b.style.width = w + 'px'; b.style.height = h + 'px';
+  b.style.left = (ps.clientWidth * (0.1081 + 0.8531 / 2) - w / 2) + 'px';
+  b.style.top = (ps.clientHeight * (0.176 + 0.446 / 2) - h / 2) + 'px';
 }
 addEventListener('resize', fitVF);
 

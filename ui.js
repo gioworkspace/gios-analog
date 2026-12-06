@@ -15,6 +15,7 @@ const UI = (() => {
     if (m === 'playback') refreshClips();
     if (m === 'settings' || m === 'playback') updMemory();
     if (m === 'camera') requestAnimationFrame(() => fitVF());
+    if (m === 'playback') requestAnimationFrame(() => fitPB());
   }
   $$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
 
@@ -30,15 +31,7 @@ const UI = (() => {
   $$('[data-goto]').forEach(r => r.onclick = () => tab(r.dataset.goto));
 
   // ---------- memory readout ----------
-  async function updMemory() {
-    let txt = '-- GB free';
-    try {
-      const e = await navigator.storage.estimate();
-      if (e && e.quota) txt = `${((e.quota - (e.usage || 0)) / 1e9).toFixed(1)} GB free`;
-    } catch (err) {}
-    $$('.memfree').forEach(el => el.textContent = txt);
-    $('#storelbl').textContent = 'iPHONE (' + txt.replace(' free', '') + ')';
-  }
+  function updMemory() { $('#storelbl').textContent = 'iPHONE'; }
   updMemory();
 
   // ---------- 3-position mode switch on the power screen ----------
@@ -218,7 +211,7 @@ const UI = (() => {
   };
   $('#savebtn').onclick = e => { e.stopPropagation(); const c = shown[selIdx]; if (c) saveClip(c); };
 
-  addEventListener('resize', () => { if (mode === 'camera') fitVF(); sb(); });
+  addEventListener('resize', () => { if (mode === 'camera') fitVF(); if (mode === 'playback') fitPB(); sb(); });
   return { go, renderClips, resetSwitch, osdMsg };
 })();
 refreshClips();
